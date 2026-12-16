@@ -89,6 +89,16 @@ def init():
           store INTEGER REFERENCES stores, sku TEXT, title TEXT NOT NULL, price INTEGER,
           stock INTEGER, inbound INTEGER DEFAULT 0, eta TEXT, asof TEXT,
           listing TEXT DEFAULT 'UNKNOWN', icon TEXT, PRIMARY KEY(store,sku));
+        CREATE TABLE IF NOT EXISTS variants(
+          store INTEGER, sku TEXT, parent TEXT NOT NULL, parent_title TEXT NOT NULL,
+          source TEXT NOT NULL DEFAULT 'manual',
+          PRIMARY KEY(store,sku), FOREIGN KEY(store,sku) REFERENCES products);
+        CREATE TABLE IF NOT EXISTS sales_cache(
+          store INTEGER REFERENCES stores, day TEXT, at TEXT NOT NULL, counts TEXT NOT NULL,
+          PRIMARY KEY(store,day));
+        CREATE TABLE IF NOT EXISTS order_imports(
+          store INTEGER REFERENCES stores, day TEXT, at TEXT NOT NULL, source TEXT NOT NULL,
+          PRIMARY KEY(store,day));
         CREATE TABLE IF NOT EXISTS costs(
           store INTEGER, sku TEXT, effective TEXT, purchase INTEGER, freight INTEGER,
           duty INTEGER, wfs INTEGER, storage INTEGER, fee INTEGER,

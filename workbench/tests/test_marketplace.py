@@ -123,3 +123,46 @@ class ReadOnlyMarketplace(unittest.TestCase):
             "stock", 7
         )
         self.assertEqual(data[0]["stock"], 42)
+
+    def test_wfs_live_pagination_and_partial_cancellation(self):
+        from datetime import date
+
+        line = dict(
+            lineNumber="1",
+            item=dict(sku="SKU"),
+            orderLineQuantity=dict(amount="4"),
+            orderLineStatuses=dict(
+                orderLineStatus=[
+                    dict(status="Cancelled", statusQuantity={"amount": "1"}),
+                    dict(status="Shipped", statusQuantity={"amount": "3"}),
+                ]
+            ),
+        )
+        order = dict(
+            purchaseOrderId="a", orderDate="2026-03-08T06:00:00Z", orderLines=dict(orderLine=[line])
+        )
+        page = {"list": dict(meta={"nextCursor": "?cursor=second"}, elements=dict(order=[order]))}
+        end = {"list": dict(meta={}, elements=dict(order=[]))}
+        data = self.client([page, end]).fetch(
+            "orders", 1, through=date(2026, 3, 8), quantities_only=True
+        )
+        self.assertEqual(data[0]["units"], 3)
+        self.assertEqual(data[0]["day"], "2026-03-08")
+        params = self.requests[-2].url.params
+        self.assertEqual(params["shipNodeType"], "WFSFulfilled")
+        self.assertEqual(params["createdStartDate"], "2026-03-08T06:00:00Z")
+        self.assertEqual(params["createdEndDate"], "2026-03-09T04:59:59.999Z")
+        self.assertEqual(self.requests[-1].url.params["cursor"], "second")
+        self.assertEqual(self.client([end]).fetch("orders", 1, quantities_only=True), [])
+        line["orderLineQuantity"]["amount"] = "6"
+        with self.assertRaises(Invalid):
+            list(order_rows(order, quantities_only=True))
+
+    def test_item_group(self):
+        for key in ["variantGroupId", "variantGroupID"]:
+            item = dict(sku="blue", productName="Bottle", price=dict(currency="USD", amount=9))
+            item[key] = "bottles"
+            self.assertEqual(
+                self.client([dict(ItemResponse=[item])]).fetch("products", 1)[0]["parent"],
+                "bottles",
+            )

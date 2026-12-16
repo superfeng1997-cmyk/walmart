@@ -36,7 +36,14 @@ def price(amount):
         raise Invalid("接口未返回有效金额") from None
 
 
-def order_rows(order):
+def unit_count(raw):
+    number = str(raw)
+    if not number.isascii() or not number.isdigit() or len(number) > 8:
+        raise Invalid("订单数量必须为整数")
+    return int(number)
+
+
+def order_rows(order, *, quantities_only=False):
     # Walmart orderDate is epoch milliseconds or ISO-8601. PRODUCT charges
     # are line totals. Tax, shipping, cancelled lines and buyer details are excluded.
     raw = order["orderDate"]
@@ -47,8 +54,29 @@ def order_rows(order):
     if not at.tzinfo or at.year < 2000:
         raise Invalid("无法确定订单的下单时区或日期")
     for line in order["orderLines"]["orderLine"]:
-        qty = int(line["orderLineQuantity"]["amount"])
+        qty = unit_count(line["orderLineQuantity"]["amount"])
         statuses = {x["status"].lower() for x in line["orderLineStatuses"]["orderLineStatus"]}
+        if quantities_only:
+            if not statuses or qty < 1 or qty > 99999999:
+                raise Invalid("订单状态或数量无效")
+            if len(statuses) == 1:
+                valid = 0 if STATUSES[next(iter(statuses))] == "Cancelled" else qty
+            else:
+                parts = [
+                    (STATUSES[x["status"].lower()], unit_count(x["statusQuantity"]["amount"]))
+                    for x in line["orderLineStatuses"]["orderLineStatus"]
+                ]
+                if any(n < 0 for _, n in parts) or sum(n for _, n in parts) != qty:
+                    raise Invalid("部分取消的数量与订单件数不一致")
+                valid = sum(n for status, n in parts if status != "Cancelled")
+            yield dict(
+                po=clean(str(order["purchaseOrderId"])),
+                line=clean(str(line["lineNumber"])),
+                sku=clean(line["item"]["sku"], 100),
+                day=at.astimezone(CT).date().isoformat(),
+                units=valid,
+            )
+            continue
         if len(statuses) != 1 or qty < 1 or qty > 99999999:
             raise Invalid("发现混合状态或部分取消的订单行，请先用 CSV 拆分并核对")
         status = STATUSES[statuses.pop()]
@@ -72,7 +100,9 @@ def item_row(item):
     a = item.get("price")
     if not isinstance(a, dict) or a.get("currency") != "USD":
         raise Invalid("存在未提供 USD 价格的商品，请用商品目录模板核对")
+    parent = item.get("variantGroupId") or item.get("variantGroupID")
     return dict(
+        parent=clean(str(parent)) if isinstance(parent, (str, int)) and parent else "",
         sku=clean(item["sku"], 100),
         title=clean(item["productName"], 500),
         price=price(a["amount"]),
@@ -139,10 +169,10 @@ class Marketplace:
             )
         return r.json()
 
-    def fetch(self, kind, days):
+    def fetch(self, kind, days, *, through=None, quantities_only=False):
         if kind not in self.paths or not ready(self.store):
             raise Invalid("请在运行电脑上配置当前店铺的 Marketplace 卖家凭据")
-        start = today() - timedelta(days=days - 1)
+        start = (through or today()) - timedelta(days=days - 1)
         ts = datetime.combine(start, time.min, CT).astimezone(UTC)
         params = {
             "products": {"limit": 50, "nextCursor": "*"},
@@ -152,6 +182,15 @@ class Marketplace:
             },
             "stock": {"limit": 100, "offset": 0},
         }[kind]
+        if kind == "orders":
+            params["shipNodeType"] = "WFSFulfilled"
+            if through:
+                until = datetime.combine(through + timedelta(days=1), time.min, CT).astimezone(UTC)
+                params["createdEndDate"] = (
+                    (until - timedelta(milliseconds=1))
+                    .isoformat(timespec="milliseconds")
+                    .replace("+00:00", "Z")
+                )
         data = []
         seen = set()
         try:
@@ -174,7 +213,10 @@ class Marketplace:
                     elif kind == "orders":
                         body = page["list"]
                         for entry in body["elements"]["order"]:
-                            data.extend(order_rows(entry))
+                            lines = list(order_rows(entry, quantities_only=quantities_only))
+                            if not lines:
+                                raise Invalid("订单缺少商品行，已停止以免漏计")
+                            data.extend(lines)
                         nxt = body["meta"].get("nextCursor")
                         if nxt:
                             # A cursor can only change the query, never the destination host.
@@ -215,6 +257,6 @@ class Marketplace:
         keys = {(r.get("po"), r.get("line")) if kind == "orders" else r["sku"] for r in data}
         if len(keys) != len(data):
             raise Invalid("发现重复行，请核对分页或仓库维度，未导入")
-        if not data:
+        if not data and not quantities_only:
             raise Invalid("该范围内没有可导入的数据")
         return data

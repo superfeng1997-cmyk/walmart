@@ -40,6 +40,7 @@ const sections = [
     "经营分析",
     [
       ["home", "经营概览"],
+      ["daily", "销量日报"],
       ["cube", "商品与利润"],
       ["stock", "WFS 补货"],
       ["orders", "订单与退货"],
@@ -153,6 +154,7 @@ async function api(path, body) {
 const path = (s) => store.id + "/" + s;
 const brand = `<div class="logo">${logo}<strong>Harbor</strong></div>`;
 function auth(setup) {
+  salesBoard.clear();
   root.classList.remove("menu", "loading");
   ++stamp;
   R = null;
@@ -242,19 +244,20 @@ function paint() {
  <div class="notify">${bare("nav", "团队任务", "bell", "task")}${active ? "<i></i>" : ""}</div>
  <button class="profile" data-action="profile"><b>${esc([...session.user.name][0].toUpperCase())}</b><span>${esc(session.user.name)}<small>${role[session.user.role]}</small></span>${icon("down", 14)}</button>
  </div><div class="content"><div class="heading"><h1>${titles[page]}</h1>
- <div class="actions">${!["data", "task", "users"].includes(page) ? `<button data-action="calendar">${icon("calendar", 16)}${dateText(R.start)} – ${dateText(R.end)} <span class="dim">${days} 天</span>${icon("down", 14)}</button>` : ""}
- ${["home", "cube", "stock", "orders", "ads", "target"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
+ <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${!["home", "daily", "data", "task", "users"].includes(page) ? `<button data-action="calendar">${icon("calendar", 16)}${dateText(R.start)} – ${dateText(R.end)} <span class="dim">${days} 天</span>${icon("down", 14)}</button>` : ""}
+ ${["cube", "stock", "orders", "ads", "target"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
  ${page === "task" && canWrite() ? btn("newtask", "新建任务", "plus", "primary") : ""}
  ${page === "data" && isAdmin() ? btn("newstore", "新增店铺", "plus", "primary") : ""}
  ${page === "users" ? btn("newuser", "新增成员", "plus", "primary") : ""}</div></div>
  <div id="view"></div></div></main>`;
   const v = $("#view");
-  if (!R.products.length && !["task", "users", "data"].includes(page)) {
+  if (!R.products.length && !["daily", "task", "users", "data"].includes(page)) {
     v.innerHTML = `<section class="panel first">${icon("shop", 40)}<h2>开始整理你的第一批商品</h2><p>这是独立的空白店铺。先导入商品目录，再按 SKU 匹配成本、订单和 WFS 库存。</p>${btn("nav", "打开数据中心", "data", "primary", "data")}</section>`;
     return;
   }
   const views = {
     home: overview,
+    daily: salesBoard.view,
     cube: products,
     stock: inventory,
     orders: orders,
@@ -266,6 +269,7 @@ function paint() {
     users: users,
   };
   v.innerHTML = views[page]();
+  salesBoard.labels();
   if ($("#grid")) renderGrid();
 }
 function go(k, f = "") {
@@ -395,7 +399,7 @@ function warnings() {
     : "";
 }
 function overview() {
-  return `${warnings()}${kpis()}<div class="duo">
+  return `${salesBoard.view()}<div class="heading period-tools"><h2>周期经营指标</h2><div class="actions"><button data-action="calendar">${icon("calendar", 16)}${dateText(R.start)} – ${dateText(R.end)} <span class="dim">${days} 天</span>${icon("down", 14)}</button>${btn("export", "导出", "download")}</div></div>${warnings()}${kpis()}<div class="duo">
  <section class="panel box trend"><div class="row"><h2>经营趋势</h2><div class="fill"></div><div class="segments">${[
    ["sales", "金额"],
    ["orders", "订单"],
@@ -870,7 +874,11 @@ function center() {
  )}</section>`;
 }
 const explain = `<p>金额为美元。按美国中部下单日统计非取消订单行，商品销售额不含税和买家运费。按采购订单号（PO）去重。</p><p>广告前利润 = 销售额 − 货品成本（采购、头程、关税）− WFS 配送和仓储分摊 − 按行估算的佣金 − 退款净损失。</p><p>预估利润 = 广告前利润 − 已确认覆盖全周期的广告花费。按订单日匹配当时的成本版本。无历史成本时不填零。</p><p>结算口径利润 = 按 SKU 和销售归属日整理的净回款 − 货品成本 − 广告费。请确认回款中未重复扣广告或成本。结算未匹配完整时显示 —。</p><p>所有计算以本机已录入的数据为准，不含未录入的费用。导入不完整、断货、季节性都会影响判断。</p>`;
+function familyOf(sku) {
+  return R.matrix.groups.find((g) => g.children.some((c) => c.sku === sku));
+}
 function detail(sku) {
+  const parent = familyOf(sku);
   const p = R.products.find((x) => x.sku === sku);
   if (!p) return;
   const a = p.stats,
@@ -881,6 +889,7 @@ function detail(sku) {
     "商品明细",
     `<div class="stack">
  <div class="row">${thumb(p)}<div class="fill"><h2>${esc(p.title)}</h2><small>${esc(sku)} · ${usd(p.price)} · ${esc(p.listing)}</small></div>${canWrite() ? btn("follow", "跟进", "plus", "primary", sku) : ""}</div>
+ <div class="row"><span>父体　${parent ? esc(parent.title) + " · " + esc(parent.sku) : "独立 SKU"}</span><div class="fill"></div>${!offline && canWrite() ? link("family", "调整归属", sku) : ""}</div>
  <div class="row"><b>${R.start} 至 ${R.end}</b><div class="fill"></div>${link("explain", "计算口径")}</div>
  <div class="facts">${[
    ["商品销售额", usd(a.sales)],
@@ -974,27 +983,35 @@ function edit(kind, sku) {
     c = p.cost;
   const n = (label, k, v, step = ".01") =>
     field(label, k, v, "number", `min="0" step="${step}" required`);
+  const parent = familyOf(sku);
   const fields =
-    kind === "costs"
-      ? field("生效日期", "effective", session.today, "date", "required") +
-        [
-          ["采购", "purchase"],
-          ["头程", "freight"],
-          ["关税", "duty"],
-          ["WFS 配送", "wfs"],
-          ["仓储分摊", "storage"],
-          ["佣金 %", "fee"],
-        ]
-          .map(([t, k]) => n(t, k, c ? c[k] / 100 : ""))
-          .join("")
-      : kind === "rivals"
-        ? field("观察日期", "day", session.today, "date", "required") +
-          field("对标商品", "rival", "", "text", "required") +
-          n("含运费价格", "price", "")
-        : field("快照日", "asof", session.today, "date", "required") +
-          n("可售库存", "stock", p.stock, 1) +
-          n("在途件数", "inbound", p.inbound, 1) +
-          field("预计可售日", "eta", p.eta, "date");
+    kind === "variants"
+      ? field("父体编号", "parent", parent?.sku || "", "text", 'list="parent-codes" maxlength="160"') +
+        field("父体名称", "parent_title", parent?.title || "", "text", 'maxlength="160"') +
+        `<datalist id="parent-codes">${R.matrix.groups
+          .filter((g) => g.children.length)
+          .map((g) => `<option value="${esc(g.sku)}">${esc(g.title)}</option>`)
+          .join("")}</datalist>`
+      : kind === "costs"
+        ? field("生效日期", "effective", session.today, "date", "required") +
+          [
+            ["采购", "purchase"],
+            ["头程", "freight"],
+            ["关税", "duty"],
+            ["WFS 配送", "wfs"],
+            ["仓储分摊", "storage"],
+            ["佣金 %", "fee"],
+          ]
+            .map(([t, k]) => n(t, k, c ? c[k] / 100 : ""))
+            .join("")
+        : kind === "rivals"
+          ? field("观察日期", "day", session.today, "date", "required") +
+            field("对标商品", "rival", "", "text", "required") +
+            n("含运费价格", "price", "")
+          : field("快照日", "asof", session.today, "date", "required") +
+            n("可售库存", "stock", p.stock, 1) +
+            n("在途件数", "inbound", p.inbound, 1) +
+            field("预计可售日", "eta", p.eta, "date");
   dialog(
     session.specs[kind].label,
     `<form id="edit" class="stack"><b>${esc(sku)}</b><input type="hidden" name="sku" value="${esc(sku)}"><input type="hidden" name="kind" value="${kind}">
@@ -1110,6 +1127,7 @@ function newstore() {
   );
 }
 async function action(k, v) {
+  if (k.startsWith("daily-")) return salesBoard.act(k, v);
   if (
     offline &&
     [
@@ -1147,6 +1165,8 @@ async function action(k, v) {
       return go(...v.split(":"));
     case "detail":
       return detail(v);
+    case "family":
+      return edit("variants", v);
     case "calculator":
       return calculator(v);
     case "profile":
@@ -1261,6 +1281,7 @@ async function submitForm(form) {
       return boot();
     case "newstore": {
       const s = await api("stores", values);
+      salesBoard.clear();
       modal.close();
       page = "data";
       reset();
@@ -1314,6 +1335,7 @@ async function submitForm(form) {
       return inspect({ source: "api", kind: values.kind });
     case "commit":
       await post("commit", { token: preview.token });
+      if (["variants", "products"].includes(preview.kind)) await salesBoard.updateMapping();
       preview = null;
       break;
     default:
@@ -1348,6 +1370,10 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("input", (e) => {
   const el = e.target;
+  if (el.name === "parent" && el.closest("#edit")) {
+    const group = R.matrix.groups.find((g) => g.children.length && g.sku === el.value);
+    $("#edit [name=parent_title]").value = group?.title || "";
+  }
   if (el.id === "find") {
     term = el.value;
     pageNo = 0;
@@ -1373,6 +1399,7 @@ document.addEventListener("change", (e) => {
     el.value = store.id;
     if (waiting) return;
     if (id === "new") return newstore();
+    salesBoard.clear();
     reset();
     store = session.stores.find((s) => s.id === +id);
     load().catch(problem);

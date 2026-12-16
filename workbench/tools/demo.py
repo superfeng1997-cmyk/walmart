@@ -48,6 +48,9 @@ def build(target):
     html = html.replace(
         '<script src="/web/app.js"></script>', f"<script>{contents('app.js')}</script>"
     )
+    html = html.replace(
+        '<script src="/web/daily.js"></script>', f"<script>{contents('daily.js')}</script>"
+    )
     if "/web/" in html:
         raise RuntimeError("Unexpected dependency on an external resource")
     target.write_text(html, encoding="utf-8")

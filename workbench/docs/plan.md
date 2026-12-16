@@ -18,6 +18,7 @@
 
 | 模块 | 本地版 | 需要补充的数据或权限 |
 |---|---|---|
+| 销量日报 | 今日、昨日、7/15 天销量，按父体折叠和子 SKU 展开，选用 5 分钟轮询 | 需要完整的 WFS 订单和变体 ID 或自有映射表 |
 | 经营概览、SKU 详情 | 时间筛选、趋势、异常定位、CSV 导出 | 覆盖完整的商品、订单和费用数据 |
 | WFS 补货 | 可售日数、到货缺口、建议量、采购货值 | 最新可售快照和在途 ETA，首次需要 30 个完整日的订单 |
 | 财务 | 历史成本版本、退款、广告前与广告后利润、净回款核对 | 自有成本、净损失和人工整理的结算报表 |
@@ -32,7 +33,7 @@
 
 浏览器读取本机 FastAPI 返回的聚合数据。所有读写由服务端检查角色和店铺范围。SQLite 开启外键和 WAL，每次请求独立连接，写入批次以事务提交。CSV 和接口读取统一经过预览令牌、身份及店铺校验，预览后若店铺记录被更新，要求重新核对。数据库放在仓库外。登录使用 scrypt 密码摘要和 12 小时会话，数据库仅保存会话令牌摘要。
 
-核心表为 stores、users、access、products、costs、orders、refunds、ads、coverage、payouts、rivals、tasks 和 log。核心业务表使用 store 加业务自然键。成本按生效日匹配，覆盖记录用于区分零广告费和不完整报表。导入不采集买家姓名、电话和地址。首版优先保障本机可复现，无需另装 Node、PostgreSQL、Redis 或容器。
+日报另用 variants、sales_cache 和 order_imports 记录分组、件数快照及导入时间。核心表为 stores、users、access、products、costs、orders、refunds、ads、coverage、payouts、rivals、tasks 和 log。核心业务表使用 store 加业务自然键。成本按生效日匹配，覆盖记录用于区分零广告费和不完整报表。导入不采集买家姓名、电话和地址。首版优先保障本机可复现，无需另装 Node、PostgreSQL、Redis 或容器。
 
 本机主要接口（均以 `/api` 开头）：
 
@@ -42,6 +43,8 @@
 | GET /session | 当前用户、授权店铺、当天日期、字段字典、接口配置状态，不返回密钥 |
 | POST /stores，GET /users，POST /users | 新店、团队及权限 |
 | GET /{店铺号}/report | days、end 选择报表日期，可选 sku 查看单品明细 |
+| GET /{店铺号}/daily | source=local 或 api，按美国中部时间返回今天及前 15 天的每日件数 |
+| POST /{店铺号}/daily/refresh | 管理员拉取 WFS，每次只更新当天或之前 15 天的件数快照，不更新订单表 |
 | POST /{店铺号}/preview、/commit | 读取 CSV 或 Marketplace，预览后确认写入本机 |
 | POST /{店铺号}/coverage、/plan、/tasks | 广告完整性、库存参数、分配与跟进 |
 | POST /{店铺号}/ask | 仅启用本地模型时可用 |

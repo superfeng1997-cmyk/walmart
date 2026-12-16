@@ -22,6 +22,13 @@ SPECS = {
         "A-001,Desk Lamp,32.99,PUBLISHED",
         "SKU、标题、美元标价、发布状态。更新目录不会覆盖库存。",
     ),
+    "variants": (
+        "父子体映射",
+        "sku,parent,parent_title",
+        "sku",
+        "A-001,LAMP-01,LED 触控台灯",
+        "子 SKU、父体编号、父体名称。同一组使用相同编号。父体编号和名称均留空可解除关联。手动映射优先于 API。",
+    ),
     "stock": (
         "WFS 库存",
         "sku,stock,inbound,eta,asof",
@@ -127,6 +134,8 @@ def clean(value, limit=160):
 
 
 def convert(k, v):
+    if k in {"parent", "parent_title"} and not v:
+        return ""
     if k == "eta" and not v:
         return None
     if k in MONEY:
@@ -196,6 +205,27 @@ def apply(db, store, kind, data):
                 raise Invalid(f"请先导入商品目录，缺少 SKU {item['sku']}")
             if kind == "stock" and (existing[item["sku"]] or "") > item["asof"]:
                 raise Invalid(f"{item['sku']} 的库存快照比现有记录旧")
+    if kind == "variants":
+        titles = {}
+        for r in data:
+            key, title = r["parent"], r["parent_title"]
+            if title and not key:
+                raise Invalid("填写父体名称时也需填写父体编号")
+            if key and title and titles.setdefault(key, title) != title:
+                raise Invalid(f"父体 {key} 在文件中有多个不同名称")
+        for parent, title in titles.items():
+            db.execute(
+                "UPDATE variants SET parent_title=? WHERE store=? AND parent=?",
+                (title, store, parent),
+            )
+        for r in data:
+            db.execute(
+                """INSERT INTO variants(store,sku,parent,parent_title,source)
+               VALUES(?,?,?,?,'manual') ON CONFLICT(store,sku) DO UPDATE SET
+               parent=excluded.parent,parent_title=excluded.parent_title,source='manual'""",
+                (store, r["sku"], r["parent"], titles.get(r["parent"], "")),
+            )
+        return
     if kind == "stock":
         sql = "UPDATE products SET stock=?, inbound=?, eta=?, asof=? WHERE store=? AND sku=?"
         db.executemany(
@@ -209,3 +239,13 @@ def apply(db, store, kind, data):
             f"ON CONFLICT(store,{keys}) DO UPDATE SET {updates}"
         )
         db.executemany(sql, [(store, *(item[k] for k in cols)) for item in data])
+
+    if kind == "products":
+        for r in data:
+            if r.get("parent"):
+                db.execute(
+                    """INSERT INTO variants(store,sku,parent,parent_title,source)
+                    VALUES(?,?,?,'','api') ON CONFLICT(store,sku) DO UPDATE SET parent=excluded.parent
+                    WHERE variants.source='api'""",
+                    (store, r["sku"], r["parent"]),
+                )

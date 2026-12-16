@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import db as storage
+from .daily import capture, daily_sales
 from .db import audit, daylist, rows, stamp, today
 from .demo import create_demo
 from .imports import SPECS, Invalid, apply, clean, iso, parse
@@ -420,6 +421,7 @@ def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=
     s = check(db, u, sid)
     data = report(db, s, span(end, days), days, sku)
     if not sku:
+        data["matrix"] = daily_sales(db, s)
         data.update(
             members=members(db, sid),
             tasks=rows(
@@ -457,6 +459,12 @@ def load_rows(db, sid, kind, data, source):
             for x in data
         ]
     apply(db, sid, kind, data)
+    if kind == "orders":
+        at = stamp()
+        db.executemany(
+            "INSERT OR REPLACE INTO order_imports VALUES(?,?,?,?)",
+            [(sid, d, at, source) for d in {r["day"] for r in data}],
+        )
 
 
 def revision(db, sid):
@@ -604,3 +612,32 @@ def home():
 
 
 app.mount("/web", StaticFiles(directory=WEB), name="web")
+
+
+@app.get("/api/{sid}/daily")
+def read_daily(sid: int, source: str = "local", db=DB, u=USER):
+    db.execute("BEGIN")
+    return daily_sales(db, check(db, u, sid), source)
+
+
+class Refresh(Body):
+    history: bool = False
+
+
+refresh_locks = defaultdict(Lock)
+
+
+@app.post("/api/{sid}/daily/refresh")
+def refresh_daily(sid: int, b: Refresh, db=DB, u=ADMIN):
+    store = check(db, u, sid, True)
+    if store["demo"] or not ready(sid):
+        raise Invalid("请先为非模拟店铺配置 Marketplace 凭据")
+    lock = refresh_locks[sid]
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "当前店铺正在刷新，请稍后再试")
+    try:
+        capture(db, sid, b.history)
+        db.execute("BEGIN")
+        return daily_sales(db, store, "api")
+    finally:
+        lock.release()

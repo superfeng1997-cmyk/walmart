@@ -59,6 +59,9 @@ class Workspace(unittest.TestCase):
         viewer = self.c.cookies.get("harbor_session")
         self.assertEqual(len(self.c.get("/api/session").json()["stores"]), 1)
         self.assertEqual(self.c.get("/api/2/report").status_code, 403)
+        self.assertEqual(self.c.get("/api/2/daily?source=api").status_code, 403)
+        self.post("1/daily/refresh", {}, 403)
+        self.save("variants", "A-001,L1,Lamps", expect=403)
         self.post("stores", dict(name="never"), 403)
         self.save("products", "A-002,book,12.2,PUBLISHED", expect=403)
         self.report()
@@ -189,3 +192,90 @@ class Workspace(unittest.TestCase):
     def test_simultaneous_requests(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
             self.assertTrue(all(pool.map(lambda n: self.report(n=n)["days"] == n, range(1, 29))))
+
+    def test_parent_units_and_zero_missing(self):
+        self.save("products", "A-002,Blue,13,PUBLISHED\nB,Z,22,PUBLISHED")
+        self.save("variants", "A-001,ABC,灯\nA-002,ABC,灯")
+        self.save(
+            "orders",
+            f"p,1,A-001,{day()},7,70,Created\np,2,A-002,{day()},5,50,Cancelled\np,3,A-002,{day()},2,20,Shipped\np2,1,B,{day()},4,40,Shipped\np3,1,A-002,{day(-15)},6,60,Delivered\np4,1,A-002,{day(-16)},90,90,Delivered",
+        )
+        data = self.report(n=30)["matrix"]
+        self.assertEqual(data["dates"], [day(-i) for i in range(16)])
+        self.assertEqual(data["units"], [13] + [None] * 14 + [6])
+        self.assertEqual(data["groups"][0]["units"], [9] + [None] * 14 + [6])
+        self.assertEqual(data["groups"][0]["children"][0]["units"][-1], 0)
+        self.assertEqual(data["groups"][0]["children"][1]["units"][0], 2)
+        self.assertEqual(data["meta"][0]["source"], "csv")
+        self.assertEqual(data, self.report(n=1)["matrix"])
+        self.save("variants", "A-002,,")
+        self.assertEqual(len(self.report()["matrix"]["groups"]), 3)
+        self.save("variants", "A-002,ABC,X\nA-001,ABC,Y", expect=400)
+
+    def test_daily_is_not_limited_by_detail_cap(self):
+        self.save("orders", "\n".join(f"{n},1,A-001,{day()},2,12,Created" for n in range(350)))
+        j = self.c.get("/api/1/report?end=" + day() + "&days=1").json()
+        self.assertEqual(len(j["orders"]), 250)
+        self.assertEqual(j["matrix"]["units"][0], 700)
+        self.assertEqual(j["matrix"]["units"][0], j["total"]["units"])
+
+    def test_refresh_is_separate_and_atomic(self):
+        from harbor.imports import Invalid
+
+        self.save("orders", f"a,1,A-001,{day()},1,12,Created")
+        self.save("variants", "A-001,lamps,Lamps")
+        with (
+            patch("harbor.app.ready", return_value=True),
+            patch("harbor.daily.Marketplace.fetch") as fetch,
+        ):
+            fetch.return_value = [
+                dict(day=day(), sku="A-001", units=2),
+                dict(day=day(), sku="new", units=4),
+            ]
+            a = self.post("1/daily/refresh", {})
+            self.assertEqual(a["units"][0], 6)
+            self.assertEqual(a["skuCount"], 2)
+            self.assertEqual(a["groups"][0]["unknown"], True)
+            fetch.return_value = [dict(day=day(), sku="A-001", units=3)]
+            a = self.post("1/daily/refresh", {})
+            self.assertEqual(a["units"][0], 3)
+            fetch.return_value = [dict(day=day(-1), sku="A-001", units=6)]
+            a = self.post("1/daily/refresh", dict(history=True))
+            self.assertEqual(a["units"], [3, 6] + [0] * 14)
+            fetch.side_effect = Invalid("failed request")
+            self.post("1/daily/refresh", {}, 400)
+            self.assertEqual(self.c.get("/api/1/daily?source=api").json(), a)
+            fetch.side_effect = None
+            fetch.return_value = []
+            self.assertEqual(self.post("1/daily/refresh", {})["units"][0], 0)
+        self.assertEqual(self.report()["matrix"]["units"][0], 1)
+        self.assertIsNone(self.c.get("/api/2/daily?source=api").json()["units"][0])
+
+    def test_partial_snapshot_does_not_become_full_day(self):
+        with (
+            patch("harbor.app.ready", return_value=True),
+            patch("harbor.daily.Marketplace.fetch", return_value=[]),
+        ):
+            self.post("1/daily/refresh", {})
+        with patch("harbor.daily.today", return_value=today() + timedelta(days=1)):
+            self.assertIsNone(self.c.get("/api/1/daily?source=api").json()["units"][1])
+
+    def test_manual_group_priority(self):
+        with patch(
+            "harbor.app.Marketplace.fetch",
+            return_value=[
+                dict(sku="A-001", title="lamp", listing="PUBLISHED", price=100, parent="VARIANTS")
+            ],
+        ):
+
+            def pull():
+                preview = self.post("1/preview", dict(kind="products", source="api"))
+                self.post("1/commit", dict(token=preview["token"]))
+
+            pull()
+            self.assertEqual(self.report()["matrix"]["groups"][0]["sku"], "VARIANTS")
+            self.save("variants", "A-001,L1,Desk")
+            pull()
+            self.assertEqual(self.report()["matrix"]["groups"][0]["sku"], "L1")
+            self.save("products", "A-001,New,22,PUBLISHED")
+            self.assertEqual(self.report()["matrix"]["groups"][0]["sku"], "L1")

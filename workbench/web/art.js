@@ -1,4 +1,5 @@
 const marks = {
+  daily: "M3 4h18v16H3z M3 9h18 M9 9v11 M15 9v11 M3 14h18",
   home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   cube: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5",
   stock: "M2 21V8l10-5 10 5v13z M6 21V10h12v11 M6 14h12 M6 18h12",

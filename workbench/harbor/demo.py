@@ -65,6 +65,9 @@ def create_demo(db, owner):
                 icon,
             ),
         )
+        db.execute(
+            "INSERT INTO variants VALUES(?,?,?,?,'demo')", (sid, sku, "HB-" + icon.upper(), title)
+        )
         cost = round(price * (0.29 + rng.random() * 0.08))
         wfs = round(price * 0.14)
         db.execute(

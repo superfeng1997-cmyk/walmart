@@ -1476,3 +1476,562 @@ form .primary {
 .graph {
   margin-left: 5px;
 }
+
+/* Compact daily sales report. Keep the group, current day and headings in view. */
+#sales-board {
+  gap: 15px;
+  min-width: 0;
+}
+.daily-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #596a84;
+  font-size: 13px;
+}
+.daily-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.daily-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  padding: 15px 19px;
+  border-radius: 12px;
+}
+.daily-card .row {
+  color: #556781;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+}
+.daily-card .row svg {
+  color: #8296b7;
+}
+.daily-card b {
+  display: block;
+  font-size: 28px;
+  line-height: 1.42;
+  font-weight: 650;
+  letter-spacing: -0.4px;
+}
+.daily-card small {
+  font-size: 12px;
+}
+.main-card {
+  color: #fff;
+  background: linear-gradient(116deg, #2458d5, #4275f5);
+  border-color: #2e65ef;
+}
+.main-card .row,
+.main-card small,
+.main-card .row svg {
+  color: #f0f5ff;
+}
+.main-card .row span {
+  font-size: 10px;
+  border-radius: 4px;
+  padding: 0 5px;
+  background: #ffffff28;
+}
+.daily-panel {
+  border-radius: 12px;
+}
+.board-bar,
+.board-tools,
+.board-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 18px;
+}
+.board-bar {
+  min-height: 52px;
+  padding-top: 13px;
+  padding-bottom: 8px;
+}
+.unitcount {
+  color: #5272ae;
+  background: #f0f4fc;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.board-tools {
+  padding-block: 7px 13px;
+  gap: 9px;
+}
+.board-tools label.check {
+  font-size: 12px;
+  color: #51617c;
+  font-weight: 400;
+}
+.board-tools input[type="checkbox"] {
+  height: 14px;
+  width: 14px;
+}
+.board-tools button,
+.board-tools select,
+.board-bar button:not(.link),
+.board-bar select {
+  min-height: 32px;
+  height: 32px;
+  border-radius: 7px;
+  font-size: 12px;
+  padding-inline: 10px;
+}
+.board-bar .link {
+  font-size: 12px;
+}
+.board-tools .finder {
+  width: 205px;
+  background: white;
+  border-color: #dce2ed;
+  border-radius: 7px;
+}
+.board-tools .finder input {
+  height: 30px;
+  font-size: 12px;
+}
+.daily-panel .hint {
+  margin: 5px 18px 8px;
+}
+.daily-scroll {
+  overflow: auto;
+  max-height: 495px;
+  isolation: isolate;
+  --name: 243px;
+  scrollbar-width: thin;
+  scrollbar-color: #b9c7dc #f3f6fb;
+}
+.expanded-board .daily-scroll {
+  max-height: max(470px, calc(100dvh - 455px));
+}
+.unit-matrix {
+  border-spacing: 0;
+  border-collapse: separate;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.unit-matrix th,
+.unit-matrix td {
+  padding: 0 !important;
+  height: 48px;
+  min-width: 51px;
+  text-align: center;
+  border-bottom: 1px solid #e9edf4;
+  color: #273955;
+  white-space: nowrap;
+  overflow: visible;
+  background: #fff;
+}
+.unit-matrix th {
+  position: sticky;
+  top: 0;
+  background: #f4f6fa;
+  z-index: 4;
+  font-size: 12px;
+}
+.unit-matrix th:first-child,
+.unit-matrix td:first-child {
+  position: sticky;
+  left: 0;
+  width: var(--name);
+  min-width: var(--name);
+  max-width: var(--name);
+  text-align: left;
+  z-index: 2;
+  padding: 0 12px !important;
+}
+.unit-matrix .now-col {
+  position: sticky;
+  left: var(--name);
+  z-index: 2;
+  background: #f2f7ff;
+  color: #225ad8;
+  font-weight: 650;
+  min-width: 57px;
+  box-shadow: 3px 0 5px -4px #5473a766;
+}
+.unit-matrix th.now-col,
+.unit-matrix th:first-child {
+  z-index: 6;
+}
+.unit-matrix th:first-child {
+  padding-left: 19px !important;
+}
+.unit-matrix th button {
+  background: none;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  width: 100%;
+  padding: 4px 6px;
+  min-height: 47px;
+}
+.unit-matrix th button:hover,
+.unit-matrix th[aria-sort] button {
+  color: #245dda;
+  background: #e5eeff;
+}
+.unit-matrix th small {
+  font-size: 10px;
+  color: #8290a5;
+}
+.unit-matrix th:nth-child(6),
+.unit-matrix td:nth-child(6) {
+  border-right: 1px solid #e3e9f2;
+  min-width: 55px;
+}
+.unit-matrix .roll-col {
+  min-width: 55px;
+  font-weight: 550;
+}
+.unit-matrix .sum-row td {
+  background: #edf3ff;
+  color: #244880;
+  font-weight: 650;
+  height: 38px;
+  position: sticky;
+  top: 48px;
+  z-index: 3;
+  border-bottom-color: #dae6fd;
+}
+.unit-matrix .sum-row td:first-child,
+.unit-matrix .sum-row td.now-col {
+  z-index: 5;
+}
+.unit-matrix .sum-row td:first-child {
+  padding-left: 19px !important;
+}
+.sum-row small {
+  color: #637ca5;
+  font-size: 11px;
+  margin-left: 6px;
+}
+.unit-matrix .parent-row {
+  cursor: pointer;
+}
+.unit-matrix .sub-row td {
+  background: #f8fafc;
+  color: #576b85;
+  font-size: 12px;
+  height: 44px;
+}
+.unit-matrix .sub-row .now-col {
+  background: #ecf3ff;
+  color: var(--blue);
+}
+.unit-matrix .iszero {
+  color: #a6b1c4;
+}
+.unit-matrix .gap-cell {
+  color: #a4afbf;
+}
+.unit-matrix .opened td,
+.unit-matrix tbody tr:not(.sum-row):hover td {
+  background: #f0f6ff;
+  color: #215ed5;
+}
+.unit-matrix .opened td:first-child {
+  box-shadow: inset 3px 0 var(--blue);
+}
+.matrix-namebtn {
+  padding: 0;
+  display: flex;
+  justify-content: flex-start;
+  gap: 7px;
+  border: 0;
+  width: 100%;
+  background: transparent;
+  font-size: 12px;
+  min-height: 42px;
+  text-align: left;
+  color: inherit;
+}
+.matrix-namebtn:hover {
+  background: none;
+}
+.matrix-namebtn .thumb {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
+.matrix-namebtn .thumb svg {
+  width: 30px;
+  height: 30px;
+}
+.matrix-name {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.matrix-name b,
+.matrix-name small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.matrix-name b {
+  font-weight: 550;
+}
+.matrix-name small {
+  font-size: 10.5px;
+  color: #7b899e;
+  margin-top: 2px;
+}
+.childcount {
+  font-weight: 400;
+  font-size: 10px;
+  color: #526ea4;
+  background: #ecf2fd;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.sub-row .matrix-namebtn {
+  padding-left: 16px;
+}
+.sub-row .matrix-name b {
+  font-weight: 400;
+}
+.twig {
+  color: #b0bed2;
+}
+.board-footer {
+  min-height: 42px;
+  color: var(--muted);
+  font-size: 12px;
+  padding-block: 10px;
+}
+.period-tools {
+  margin-top: 8px;
+}
+.period-tools h2 {
+  font-size: 19px;
+}
+@media (min-width: 1550px) {
+  .daily-scroll {
+    --name: 276px;
+  }
+  .unit-matrix th,
+  .unit-matrix td {
+    min-width: 54px;
+  }
+}
+@media (max-width: 1320px) {
+  .daily-scroll {
+    --name: 214px;
+  }
+  .unit-matrix th,
+  .unit-matrix td {
+    min-width: 47px;
+  }
+  .unit-matrix .childcount {
+    padding: 1px 3px;
+  }
+  .matrix-namebtn {
+    gap: 5px;
+  }
+  .matrix-namebtn .thumb {
+    width: 27px;
+    height: 27px;
+  }
+  .daily-card {
+    padding: 13px 15px;
+  }
+  .daily-card b {
+    font-size: 25px;
+  }
+  .unit-matrix th button {
+    padding-inline: 3px;
+  }
+}
+@media (max-width: 890px) {
+  .board-bar,
+  .board-tools,
+  .board-footer {
+    padding-inline: 13px;
+  }
+  .board-tools .fill {
+    display: none;
+  }
+  .daily-cards {
+    gap: 9px;
+  }
+  .daily-card .row svg {
+    display: none;
+  }
+  .daily-scroll {
+    --name: 200px;
+  }
+  .daily-card small {
+    font-size: 11px;
+  }
+}
+@media (max-width: 660px) {
+  .daily-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+  .daily-card {
+    padding: 10px 13px;
+  }
+  .daily-card b {
+    font-size: 22px;
+  }
+  .daily-card .row svg {
+    display: block;
+  }
+  .daily-date {
+    font-size: 11px;
+  }
+  .daily-date svg {
+    display: none;
+  }
+  .board-bar > small {
+    font-size: 10px;
+  }
+  .board-bar {
+    gap: 6px;
+  }
+  .board-tools {
+    gap: 8px;
+  }
+  .board-tools .finder {
+    width: auto;
+    flex: 1;
+    min-width: 136px;
+  }
+  .board-tools select {
+    max-width: 105px;
+  }
+  .board-tools label.check {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .board-tools button {
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+  .board-tools .fill {
+    display: block;
+    flex-basis: 100%;
+    height: 0;
+  }
+  .daily-scroll {
+    --name: 141px;
+    max-height: 462px;
+  }
+  .unit-matrix th:first-child,
+  .unit-matrix td:first-child {
+    padding: 0 6px !important;
+  }
+  .unit-matrix th:first-child,
+  .unit-matrix .sum-row td:first-child {
+    padding-left: 9px !important;
+  }
+  .unit-matrix .matrix-namebtn .thumb {
+    display: none;
+  }
+  .childcount {
+    font-size: 0;
+  }
+  .childcount:first-letter {
+    font-size: 10px;
+  }
+  .matrix-namebtn,
+  .unit-matrix .sub-row .matrix-namebtn {
+    font-size: 11px;
+  }
+  .unit-matrix td,
+  .unit-matrix .roll-col,
+  .unit-matrix .now-col,
+  .unit-matrix th {
+    font-size: 12px;
+    min-width: 44px;
+  }
+  .unit-matrix th button {
+    font-size: 11px;
+  }
+  .board-footer {
+    gap: 4px;
+  }
+  .board-footer small {
+    font-size: 11px;
+  }
+  .board-footer .fill {
+    display: none;
+  }
+  .sum-row small {
+    margin-left: 1px;
+    font-size: 10px;
+  }
+  .unit-matrix .sub-row .matrix-namebtn {
+    padding-left: 8px;
+  }
+}
+
+/* Fit the 16 dated columns into a typical desktop width when possible. */
+@media (min-width: 1081px) and (max-width: 1549px) {
+  .daily-scroll {
+    --name: clamp(204px, 16vw, 243px);
+  }
+  .unit-matrix th,
+  .unit-matrix td {
+    min-width: clamp(40px, 3.1vw, 47px);
+  }
+  .unit-matrix th button {
+    padding-inline: 2px;
+  }
+  .unit-matrix .now-col,
+  .unit-matrix .roll-col {
+    min-width: 49px;
+  }
+  .unit-matrix th:nth-child(6),
+  .unit-matrix td:nth-child(6) {
+    min-width: 49px;
+  }
+  .unit-matrix tr td:not(:first-child) {
+    padding-inline: 2px !important;
+  }
+}
+@media (min-width: 1081px) and (max-width: 1330px) {
+  .unit-matrix th button,
+  .unit-matrix td {
+    font-size: 12px;
+  }
+  .unit-matrix th button {
+    font-size: 11px;
+  }
+  .unit-matrix th,
+  .unit-matrix td {
+    min-width: 39px;
+  }
+  .unit-matrix .now-col,
+  .unit-matrix .roll-col {
+    min-width: 45px;
+  }
+}
+@media (max-width: 660px) {
+  .unit-matrix .childcount {
+    display: none;
+  }
+  .unit-matrix .matrix-namebtn {
+    gap: 3px;
+  }
+  .daily-scroll {
+    --name: 134px;
+  }
+  .unit-matrix td:nth-child(6),
+  .unit-matrix th:nth-child(6) {
+    min-width: 48px;
+  }
+}
