@@ -12,12 +12,14 @@ window.SAMPLE.open = async function () {
   }
   return this.session;
 };
+window.SAMPLE.period = function (id) {
+  return this.periods.find((m) => m.id === Number(id));
+};
 window.SAMPLE.report = function (days, end) {
   const { base, history } = this;
   const keys = Object.keys(history[0].total);
   const stop = history.findIndex((d) => d.day === end) + 1;
-  if (stop < days || days < 1 || days > this.session.reportDays)
-    throw Error("所选日期超出演示数据范围");
+  if (stop < days || days < 1 || days > this.session.reportDays) throw Error("所选日期超出演示数据范围");
   const start = stop - days;
   const period = history.slice(start, stop);
   const prior = history.slice(Math.max(0, start - days), start);
@@ -64,6 +66,7 @@ window.SAMPLE.report = function (days, end) {
     end,
     days,
     covered: period.reduce((n, row) => n + row.covered, 0),
+    priorCovered: prior.reduce((n, row) => n + row.covered, 0),
     total: aggregate(period),
     before: aggregate(prior),
     daily: period.map(({ day, total }) => ({ day, ...total })),

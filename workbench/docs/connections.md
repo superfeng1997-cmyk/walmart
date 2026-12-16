@@ -1,4 +1,4 @@
-# Harbor 1.3 · 连接美国站与 AI 模型
+# Harbor 1.4 · 连接美国站与 AI 模型
 
 ## 从哪里进入
 
@@ -8,13 +8,24 @@
 
 单独打开 `demo.html` 只能查看设置流程，密钥输入框不可用。请勿把真实凭据发给聊天助手或写入报表、截图、源码和仓库。
 
+## 连接 Walmart Connect 广告 API
+
+从「广告表现 → 广告 API 设置」进入，也可以在「API 与 AI」顶部找到 **Walmart Connect · 广告 API**。等待审批期间可先导入按天的 Item Performance，详见[广告原表指南](reports.md)。
+
+1. 选择当前真实店铺，核对 [Walmart Connect](https://developer.walmart.com/advertising-partners) 获批的 Sponsored Search 接入方式。当前适配合作伙伴签名授权。如果只收到 Marketplace 的 Client ID / Client Secret，或签发方式不同，请先核对广告侧的授权文件。
+2. 填入本店广告主的 **Advertiser ID**、广告 API 的 **Consumer ID**、**Key Version** 和 **Auth Token**。版本号以签发记录为准。令牌可带或不带 Bearer 前缀。
+3. 选择与登记公钥配对的 RSA 私钥 PEM 文件，至少 2048 位，当前只支持未加密的私钥。保护文件访问权限，不要上传到聊天或代码仓库。签名在本机服务内生成，Walmart 仅收到必要的请求头和签名。
+4. 点击「测试并启用广告 API」。只读请求 `latestReportDate` 返回最新报表日期后启用。此步骤不核实具体广告主的归属。
+5. 点击「核验广告主」，确认后按 Advertiser ID 只读查询 `campaigns`。只显示响应中的活动数量，不保存活动明细。空列表不足以确认归属，活动读取和报表读取权限也可能不同。
+
+连接成功后，广告绩效暂时仍从文件导入。工作台不会创建广告、改价或调整预算。未获批账户无法做真实验证。401 时检查凭据、密钥版本及电脑时间，403 时检查广告主和接口权限，429 时稍后再试。
+
 ## 连接 Walmart Marketplace
 
 1. 登录 [Walmart Developer Portal](https://developer.walmart.com/)，选美国站自营卖家账号。使用该店的 Client ID 和 Client Secret，按需开通商品、订单及 WFS 库存读取权限。
 2. 在对应店铺的「Walmart Marketplace」卡片填入两项凭据，点「测试并启用」。每家店单独连接。**「授权通过」仅表示能取得访问令牌。** 此时还没拉取订单，也没有检查所有读取权限。
 3. 点「去数据中心」，先预览商品，核对该店熟悉的 SKU 后再确认导入。然后分别预览订单和 WFS 库存。选取几款商品与 Seller Center 对照日期、件数、部分取消、金额和可售库存。每次确认仅写入本机。
 4. 要看当天销量，进入「销量日报」，切换为「Walmart API」，点「开启实时刷新」。停留在可见的概览或日报时，约每 5 分钟重新读取当日件数。按美国中部时间划分日期，显示结果也会受平台延迟影响。日报快照和经营报表的订单明细分开更新。
-5. Walmart Connect 广告 API 仍待授权。使用「广告报表导入」按模板上传日明细，再核实广告数据覆盖日期。
 
 授权失败时先核对美国站账号和凭据是否匹配。已授权但读取失败时，按商品、订单和库存分别检查权限及接口返回。遇到限流请稍后再试，核对完成前可用 CSV。
 

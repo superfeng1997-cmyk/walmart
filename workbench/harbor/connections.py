@@ -37,9 +37,21 @@ class Model:
     startup: bool = False
 
 
+@dataclass(frozen=True, repr=False)
+class Advertiser:
+    advertiser_id: str
+    consumer_id: str
+    token: str
+    version: str
+    signing_key: object
+    verified: str = ""
+    latest: str = ""
+
+
 # A present None deliberately disables even a launch-time binding until the process stops.
 _sellers: dict[int, Seller | None] = {}
 _models: dict[int, Model | None] = {}
+_advertisers: dict[int, Advertiser] = {}
 _lock = Lock()
 
 
@@ -47,6 +59,7 @@ def clear():
     with _lock:
         _sellers.clear()
         _models.clear()
+        _advertisers.clear()
 
 
 def seller(sid: int) -> Seller | None:
@@ -77,10 +90,44 @@ def set_model(sid: int, value: Model | None):
         _models[sid] = value
 
 
+def advertiser(sid: int) -> Advertiser | None:
+    with _lock:
+        return _advertisers.get(sid)
+
+
+def set_advertiser(sid: int, value: Advertiser | None):
+    with _lock:
+        if value:
+            _advertisers[sid] = value
+        else:
+            _advertisers.pop(sid, None)
+
+
+def protect_text(sid: int, text: str):
+    """Block accidental pastes in free text, including across connected stores."""
+    account = seller(sid)
+    private = [account.client_id, account.secret] if account else []
+    with _lock:
+        private.extend(m.key for m in _models.values() if m and m.key)
+        for ads in _advertisers.values():
+            private.extend((ads.token, ads.consumer_id))
+        for wm in _sellers.values():
+            if wm:
+                private.extend((wm.client_id, wm.secret))
+    if "PRIVATE KEY-----" in text or any(value and value in text for value in private):
+        raise Invalid("请先移除卖家凭据、广告授权信息或模型密钥。")
+
+
 def public_status(sid: int, admin: bool, demo: bool):
     wm = None if demo else seller(sid)
     ai = model(sid)
+    ads = advertiser(sid) if admin and not demo else None
     return {
+        "advertising": (
+            {"suffix": ads.advertiser_id[-4:], "verified": ads.verified, "latest": ads.latest}
+            if ads
+            else None
+        ),
         "marketplace": ({"verified": wm.verified, "startup": wm.startup} if admin and wm else None),
         "model": (
             {

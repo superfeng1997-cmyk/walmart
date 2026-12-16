@@ -115,6 +115,27 @@ def init():
           store INTEGER, day TEXT, sku TEXT, campaign TEXT, term TEXT, clicks INTEGER,
           spend INTEGER, attributed INTEGER, PRIMARY KEY(store,day,sku,campaign,term),
           FOREIGN KEY(store,sku) REFERENCES products);
+        CREATE TABLE IF NOT EXISTS ad_formats(
+          store INTEGER REFERENCES stores, day TEXT, scope TEXT NOT NULL, report TEXT NOT NULL,
+          attribution TEXT NOT NULL, keys_used TEXT NOT NULL, PRIMARY KEY(store,day,scope));
+        CREATE TABLE IF NOT EXISTS ad_breakdowns(
+          store INTEGER REFERENCES stores, day TEXT, report TEXT, attribution TEXT,
+          campaign TEXT, term TEXT, clicks INTEGER, spend INTEGER, attributed INTEGER,
+          PRIMARY KEY(store,day,report,attribution,campaign,term));
+        CREATE TABLE IF NOT EXISTS ad_periods(
+          id INTEGER PRIMARY KEY, store INTEGER REFERENCES stores, slot TEXT NOT NULL,
+          saved TEXT NOT NULL, summary TEXT NOT NULL, payload BLOB NOT NULL, UNIQUE(store,slot));
+        CREATE TABLE IF NOT EXISTS ad_references(
+          store INTEGER REFERENCES stores, item TEXT, sku TEXT NOT NULL, PRIMARY KEY(store,item));
+        CREATE TABLE IF NOT EXISTS item_links(
+          store INTEGER, item TEXT, sku TEXT NOT NULL, PRIMARY KEY(store,item),
+          FOREIGN KEY(store,sku) REFERENCES products);
+        CREATE TABLE IF NOT EXISTS brief_settings(
+          store INTEGER REFERENCES stores, user INTEGER REFERENCES users,
+          layout TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(store,user));
+        CREATE TABLE IF NOT EXISTS brief_entries(
+          store INTEGER, user INTEGER, start TEXT, end TEXT, entries TEXT NOT NULL,
+          PRIMARY KEY(store,user,start,end), FOREIGN KEY(store,user) REFERENCES brief_settings);
         CREATE TABLE IF NOT EXISTS coverage(
           store INTEGER REFERENCES stores, day TEXT, PRIMARY KEY(store,day));
         CREATE TABLE IF NOT EXISTS payouts(

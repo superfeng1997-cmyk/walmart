@@ -21,6 +21,13 @@ from harbor.models import PROBE
 
 def reply(self, req):
     url=str(req.url)
+    if url.startswith("https://developer.api.walmart.com/"):
+        assert req.method == "GET" and req.headers.get("wm_sec.auth_signature")
+        if url.endswith("/latestReportDate"):
+            return httpx.Response(200,json={"latestReportDate":"2026-01-02"})
+        if "/campaigns?" in url:
+            return httpx.Response(200,json=[{"advertiserId":int(req.url.params["advertiserId"]),"campaignId":42}])
+        raise AssertionError("Unexpected advertising request")
     if url.endswith("/v3/token"):
         return httpx.Response(200,json={"access_token":"fixture"})
     if url.startswith("https://marketplace.walmartapis.com/v3/items?"):
@@ -162,7 +169,7 @@ def exercise(page, url, shots):
     )
 
 
-def main():
+def main(run=exercise):
     parser = argparse.ArgumentParser()
     parser.add_argument("--chromium")
     parser.add_argument("--python", default=".venv/bin/python")
@@ -192,7 +199,7 @@ def main():
                         break
                 except OSError:
                     time.sleep(0.1)
-            exercise(
+            run(
                 browser.new_page(locale="zh-CN", viewport={"width": 1440, "height": 900}),
                 url,
                 args.shots,

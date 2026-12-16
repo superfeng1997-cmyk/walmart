@@ -157,6 +157,7 @@ async function api(path, body, streamSignal) {
 const path = (s) => store.id + "/" + s;
 const brand = `<div class="logo">${logo}<strong>Harbor</strong></div>`;
 function auth(setup) {
+  reportFiles.reset();
   if (session?.user) storeSelection(null);
   salesBoard.clear();
   root.classList.remove("menu", "loading");
@@ -177,6 +178,7 @@ function auth(setup) {
  ${submit(setup ? "进入工作台" : "登录")}<div class="errorbox" role="alert"></div></form></div></main>`;
 }
 function reset() {
+  reportFiles.reset();
   filter = "";
   term = "";
   pageNo = 0;
@@ -273,15 +275,20 @@ function paint() {
  <div class="notify">${bare("nav", "团队任务", "bell", "task")}${active ? "<i></i>" : ""}</div>
  <button class="profile" data-action="profile"><b>${esc([...session.user.name][0].toUpperCase())}</b><span>${esc(session.user.name)}<small>${role[session.user.role]}</small></span>${icon("down", 14)}</button>
  </div><div class="content"><div class="heading"><h1>${titles[page]}</h1>
- <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${!["home", "daily", "data", "task", "users", "connections"].includes(page) ? reportPeriod.button() : ""}
+ <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${adPeriods.active() ? pill(adPeriods.range(adPeriods.active()), "blue") : !["home", "daily", "data", "task", "users", "connections"].includes(page) ? reportPeriod.button() : ""}
  ${["cube", "stock", "orders", "ads", "target"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
  ${page === "task" && canWrite() ? btn("newtask", "新建任务", "plus", "primary") : ""}
+ ${page === "data" ? btn("templates-all", "全部模板 ZIP", "download") + btn("report-catalog", "报表下载清单", "data") : ""}
+ ${page === "ai" ? briefing.actions() : ""}
  ${page === "connections" && isAdmin() ? btn("connect-guide", "接入指南", "info") : ""}
  ${(page === "data" || (page === "connections" && !offline)) && isAdmin() ? btn("newstore", "新增店铺", "plus", "primary") : ""}
  ${page === "users" ? btn("newuser", "新增成员", "plus", "primary") : ""}</div></div>
  <div id="view"></div></div></main>`;
   const v = $("#view");
-  if (!R.products.length && !["daily", "task", "users", "data", "connections"].includes(page)) {
+  if (
+    !R.products.length &&
+    !["daily", "task", "users", "data", "connections", "ads", "ai"].includes(page)
+  ) {
     v.innerHTML = `<section class="panel first">${icon("shop", 40)}<h2>开始整理你的第一批商品</h2><p>这是独立的空白店铺。先导入商品目录，再按 SKU 匹配成本、订单和 WFS 库存。</p><div class="actions">${isAdmin() ? btn("nav", "API 与 AI 设置", "connections", "primary", "connections") : ""}${btn("nav", "打开数据中心", "data", "", "data")}</div></section>`;
     return;
   }
@@ -492,8 +499,14 @@ function filtered() {
         p.subject,
         p.campaign,
         p.term,
+        p.campaign_name,
+        p.group_name,
+        p.group,
+        p.item,
+        p.search,
+        p.match,
         ...(p.rivals || []).map((x) => x.rival),
-      ].some((v) => v && v.toLowerCase().includes(term.toLowerCase())) || !term,
+      ].some((v) => v && String(v).toLowerCase().includes(term.toLowerCase())) || !term,
   );
   if (orderBy !== "" && columns[orderBy])
     ls.sort((a, b) => {
@@ -653,9 +666,25 @@ function orders() {
   );
 }
 function advertising() {
-  const a = R.total;
+  if (adPeriods.active()) return adPeriods.view(adPeriods.active());
+  const view = R.adViews?.[tab];
+  const rows = view?.rows || R.terms;
+  const sum = (k) => rows.reduce((n, row) => n + row[k], 0);
+  const a = view
+    ? { spend: sum("spend"), attributed: sum("attributed"), clicks: sum("clicks") }
+    : R.total;
   return (
-    warnings() +
+    reportFiles.intro() +
+    adPeriods.chooser() +
+    reportFiles.views() +
+    (view
+      ? hint(
+          esc(session.adReports[view.level][0]) +
+            " · " +
+            esc(view.window) +
+            " · 只显示这份报表的汇总，不计入商品利润和运营简报。",
+        )
+      : warnings()) +
     stats([
       ["已录入花费", usd(a.spend)],
       ["广告归因销售额", usd(a.attributed)],
@@ -664,17 +693,21 @@ function advertising() {
         ratio(a.spend, a.attributed),
         "ROAS " + (a.spend ? (a.attributed / a.spend).toFixed(2) : "—"),
       ],
-      ["TACOS", R.covered === days ? ratio(a.spend, a.sales) : "—", "广告花费 ÷ 商品销售额"],
+      view
+        ? ["广告点击", num(a.clicks), "平均 CPC " + usd(a.clicks ? a.spend / a.clicks : null)]
+        : ["TACOS", R.covered === days ? ratio(a.spend, a.sales) : "—", "广告花费 ÷ 商品销售额"],
     ]) +
-    hint(
-      "Walmart Connect 目前用 CSV 导入。高点击无归因按至少 20 次点击、花费大于零筛选，请先核对归因窗口。" +
-        link("adsimport", "查看导入"),
-    ) +
+    (view
+      ? ""
+      : hint(
+          "高点击无归因按至少 20 次点击、花费大于零筛选。核对归因窗口后，到数据中心确认广告覆盖日期。" +
+            link("adsimport", "去核对"),
+        )) +
     grid(
-      R.terms,
+      rows,
       [
         ["活动", (p) => p.campaign],
-        skuCol,
+        ...(view ? [] : [skuCol]),
         ["关键词 / 分组", (p) => p.term],
         ["点击", (p) => p.clicks],
         moneyCol("花费", "spend"),
@@ -728,8 +761,6 @@ function rivals() {
 }
 
 function brief() {
-  const a = R.total,
-    b = R.before;
   const advice = [
     [
       "先核对可售库存",
@@ -772,13 +803,12 @@ function brief() {
   ];
   return (
     warnings() +
-    `<section class="panel box"><div class="row"><h2>本期摘要</h2>${pill("本地规则", "blue")}</div>
- <p>${R.start} 至 ${R.end}，销售额 ${usd(a.sales)}（较上期 ${delta(a.sales, b.sales)}），共 ${num(a.orders)} 单。${a.profit == null ? "数据尚不完整，暂不判断广告后盈亏。" : `广告后预估利润 ${usd(a.profit)}，利润率 ${ratio(a.profit, a.sales)}。`}</p>
- ${integrations.question()}</section>` +
+    briefing.summary() +
     advice
+      .filter(([, , f]) => briefing.section(f))
       .map(
         ([t, k, f, ls, fn]) =>
-          `<section class="panel box"><div class="row"><h2>${t}</h2>${pill(ls.length)}<div class="fill"></div>${link("alert", "全部 →", k + ":" + f)}</div>${
+          `<section class="panel box brief-advice"><div class="row"><h2>${t}</h2>${pill(ls.length)}<div class="fill"></div>${link("alert", "全部 →", k + ":" + f)}</div>${
             ls.length
               ? ls
                   .slice(0, 3)
@@ -870,13 +900,13 @@ function center() {
   const spec = session.specs[kind],
     allowed = !offline && canWrite() && (isAdmin() || !["costs", "payouts"].includes(kind));
   return `${store.demo ? hint("当前是模拟店铺。请单独新增空白店铺录入真实数据，避免与示例混合。", "amber") : ""}
- <div class="twocol"><section class="panel box stack"><h2>导入报表</h2><p>使用标准 CSV 模板，UTF-8 编码。先导入商品目录，再导入关联数据。相同主键的行会更新，其他行保留。</p>
- <label>数据类型<select id="kind">${opts(
-   Object.entries(session.specs).map(([k, s]) => [k, s.label]),
-   kind,
- )}</select></label>
- <div class="spec"><b>主键　${spec.keys}</b><p>${spec.notes}</p>${link("template", "下载空白模板")} ${link("example", "查看填表示例")}</div>
- ${allowed ? `<form id="import" class="stack"><label>选择 CSV 文件（最多 10 MB）<input required type="file" accept=".csv,text/csv" name="csv"></label>${submit("预览导入")}</form>` : hint(offline ? "请启动本地版使用自己的数据。" : "当前账号无此报表的导入权限。")}
+ <div class="twocol report-center"><section class="panel box stack"><h2>导入报表</h2>
+ <label>数据类型<select id="kind">${opts(reportFiles.options(), kind)}</select></label>
+ ${reportFiles.source(kind)}
+ ${reportFiles.picker(kind, allowed)}
+ <div class="spec"><b>标准模板 · 主键　${esc(spec.keys)}</b><p>${esc(spec.notes)}</p>
+ <div class="actions">${btn("template", "下载模板（含示例）", "download")} ${link("example", "查看填表示例")}</div>
+ <small class="template-note">第一行是表头，请保留。第二行是示例，请替换成真实数据。</small></div>
  </section><div class="stack"><section class="panel box stack"><div class="row"><h2>Marketplace API</h2>${integrations.marketStatus()}</div>
  <p>管理员可预览商品、WFS 订单和可售库存。确认后仅导入本机。若字段不匹配，请使用 CSV。</p>
  ${isAdmin() ? btn("nav", "API 与 AI 设置", "connections", "", "connections") : ""}
@@ -1059,18 +1089,81 @@ function csvRow(values, safe = false) {
     })
     .join(",");
 }
-function download(name, csv) {
-  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8;" }));
+function downloadFile(filename, blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = name + ".csv";
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+function download(name, csv) {
+  downloadFile(name + ".csv", new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8;" }));
+}
+function templateExample() {
+  const s = session.specs[kind];
+  const labels = {
+    sku: "卖家 SKU",
+    title: "商品名称",
+    price: "美元标价",
+    listing: "发布状态",
+    parent: "父体编号",
+    parent_title: "父体名称",
+    stock: "可售件数",
+    inbound: "在途件数",
+    eta: "预计可售日",
+    asof: "快照日",
+    effective: "生效日",
+    purchase: "单件采购",
+    freight: "单件头程",
+    duty: "单件关税",
+    wfs: "单件配送",
+    storage: "单件仓储",
+    fee: "佣金率（%）",
+    po: "采购订单号",
+    line: "订单行号",
+    day:
+      {
+        orders: "下单日",
+        refunds: "损失归属日",
+        payouts: "销售归属日",
+        rivals: "观察日",
+        ads: "广告日期",
+      }[kind] || "日期",
+    units: "有效件数",
+    sales: "行销售额",
+    status: "订单状态",
+    event: "退款事件号",
+    amount: "净损失",
+    reason: "退款原因",
+    campaign: "活动 ID",
+    term: "关键词或分组",
+    clicks: "点击量",
+    spend: "广告花费",
+    attributed: "归因销售额",
+    net: "净回款",
+    rival: "竞品标识",
+  };
+  dialog(
+    s.label + " · 填表示例",
+    `<div class="stack"><p>${esc(s.notes)}</p>
+     <div class="example-fields"><table><thead><tr><th scope="col">英文列名与含义</th><th scope="col">第 2 行示例</th></tr></thead><tbody>${s.fields
+       .split(",")
+       .map(
+         (field, i) =>
+           `<tr><td><code>${esc(field)}</code><span>${esc(labels[field] || field)}</span></td><td><b>${esc(s.example[i])}</b></td></tr>`,
+       )
+       .join("")}</tbody></table></div>
+     ${hint("保留第一行英文表头，用实际数据替换第二行。原样保留的示例不会入账。")}
+     <div class="actions">${btn("template", "下载模板（含示例）", "download", "primary")}${btn("templates-all", "全部模板 ZIP", "download")}</div></div>`,
+    true,
+  );
 }
 function exportRows() {
   const cols = page === "home" ? homeCols() : columns,
     ls = page === "home" ? R.products : filtered();
   const visible = cols.filter(([t]) => t);
+  if (adPeriods.active()) return adPeriods.exportTable(adPeriods.active(), ls, visible);
   const result = [csvRow(visible.map(([t]) => (t === "商品 / SKU" ? "SKU" : t)))];
   for (const row of ls)
     result.push(
@@ -1086,11 +1179,12 @@ function exportRows() {
         true,
       ),
     );
-  download(`Harbor-${store.id}-${titles[page]}-${R.start}-${R.end}`, result.join("\r\n"));
+  const scope = page === "ads" && R.adViews?.[tab] ? "-" + tab.replace("|", "-") : "";
+  download(`Harbor-${store.id}-${titles[page]}${scope}-${R.start}-${R.end}`, result.join("\r\n"));
 }
-async function inspect(batch) {
+async function inspect(batch, received) {
   const sid = store.id;
-  const data = await api(path("preview"), batch);
+  const data = received || (await api(path("preview"), batch));
   if (store.id !== sid) return;
   preview = data;
   const spec = session.specs[data.kind];
@@ -1119,11 +1213,13 @@ async function inspect(batch) {
   ]);
   dialog(
     "确认写入本机",
-    `<div class="stack"><h2>${esc(store.name)} · ${spec.label} · ${data.count} 行</h2>
- ${hint("以下为前 4 行。相同主键 " + spec.keys + " 的记录将更新，其他行保留。预览有效期 5 分钟。", "amber")}
+    `<div class="stack"><h2>${esc(store.name)} · ${data.report?.period ? "广告整段汇总" : spec.label} · ${num(data.count)} 行</h2>
+ ${reportFiles.summary(data)}
+ ${data.skipped_sample ? hint("已跳过 1 行未修改的模板示例。下方只显示待导入的数据。") : ""}
+ ${hint(data.report?.period ? "以下为前 4 行。整段汇总仅用于独立查看，不会计入某一天或重复扣减利润。" : data.report?.analysis ? "相同日期、视图、归因窗口、活动和分组的记录将更新。以下为前 4 行。" : data.report?.report === "links" ? "以下为前 4 行。确认后仅为现有 SKU 建立对应关系。预览有效期 5 分钟。" : "以下为前 4 行。相同主键 " + spec.keys + " 的记录将更新，其他行保留。预览有效期 5 分钟。", "amber")}
  ${table(data.sample, cols, false)}
  ${batch.source === "api" ? hint("试验接口：请对照 Seller Center 核实示例、总量和金额。WFS 仅更新可售数，保留已录入的在途数据。") : ""}
- <form id="commit">${submit("确认导入")}</form></div>`,
+ <form id="commit">${submit(data.report?.replaced ? "确认替换这份汇总" : "确认导入")}</form></div>`,
     true,
   );
 }
@@ -1152,6 +1248,8 @@ function newstore() {
   );
 }
 async function action(k, v) {
+  if (k.startsWith("report-")) return reportFiles.act(k, v);
+  if (k.startsWith("brief-")) return briefing.act(k, v);
   if (k.startsWith("connect-")) return integrations.act(k, v);
   if (k.startsWith("daily-")) return salesBoard.act(k, v);
   if (
@@ -1248,13 +1346,16 @@ async function action(k, v) {
       return edit("rivals", v);
     case "explain":
       return dialog("利润计算口径", explain);
-    case "template":
-      return download("Harbor-" + kind, session.specs[kind].fields + "\r\n");
+    case "template": {
+      const s = session.specs[kind];
+      return download("Harbor-" + kind, s.fields + "\n" + s.sample + "\n");
+    }
+    case "templates-all": {
+      const data = Uint8Array.from(atob(session.templateArchive), (c) => c.charCodeAt(0));
+      return downloadFile("Harbor-Templates.zip", new Blob([data], { type: "application/zip" }));
+    }
     case "example":
-      return dialog(
-        "填表示例",
-        `<div class="stack"><p>${session.specs[kind].notes}</p><code>${session.specs[kind].fields}<br>${session.specs[kind].sample}</code><p>使用英文逗号，日期采用 YYYY-MM-DD。模板第一行请原样保留。</p></div>`,
-      );
+      return templateExample();
     case "adsimport":
       kind = "ads";
       return go("data");
@@ -1293,6 +1394,7 @@ async function action(k, v) {
   }
 }
 async function submitForm(form) {
+  if (form.getAttribute("id")?.startsWith("brief-")) return briefing.submitForm(form);
   if (form.getAttribute("id")?.startsWith("connect-")) return integrations.submitForm(form);
   const fd = new FormData(form),
     values = Object.fromEntries(fd);
@@ -1348,17 +1450,35 @@ async function submitForm(form) {
       });
     }
     case "import": {
-      if (values.csv.size > 10485760) throw Error("报表过大，建议按日期拆分");
-      const content = new TextDecoder("utf-8", { fatal: true }).decode(await values.csv.arrayBuffer());
-      return inspect({ kind, content });
+      return reportFiles.upload(values.csv, form.dataset.kind);
     }
+    case "report-match":
+      return reportFiles.submitMatch(fd);
     case "sync":
       return inspect({ source: "api", kind: values.kind });
-    case "commit":
-      await post("commit", { token: preview.token });
+    case "commit": {
+      const saved = await post("commit", { token: preview.token });
+      if (saved.report_id) {
+        modal.close();
+        reset();
+        page = "ads";
+        await load();
+        await adPeriods.open(saved.report_id);
+        toast("已保存整段广告汇总");
+        return;
+      }
+      if (page === "ads" && preview.kind === "ads") {
+        adPeriods.clear();
+        tab = preview.report?.analysis ? preview.report.report + "|" + preview.report.window : "";
+        filter = "";
+        term = "";
+        pageNo = 0;
+        orderBy = "";
+      }
       if (["variants", "products"].includes(preview.kind)) await salesBoard.updateMapping();
       preview = null;
       break;
+    }
     default:
       throw Error("未知操作");
   }
@@ -1427,7 +1547,13 @@ document.addEventListener("change", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "/" && !modal.open && R && !["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) {
+  if (
+    e.key === "/" &&
+    !waiting &&
+    !modal.open &&
+    R &&
+    !["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)
+  ) {
     e.preventDefault();
     search();
   }

@@ -4,14 +4,26 @@
 
 ![含 64 个虚构商品的概览](docs/overview.png)
 
-## 1.3 · API 与 AI 设置
+## 1.4 · 带示例的模板与自定义简报
+
+- **数据中心 → 下载模板（含示例）**　[9 份标准模板](templates)每份包含一行英文表头和一行虚构示例。用真实数据替换第二行。选「查看填表示例」可对照中文含义和英文列名，点「全部模板 ZIP」可一次下载全部文件。[查看订单示例](docs/template.png)
+- **防止误录**　预览自动跳过整行未修改的模板示例，只有示例时会提示先填写。改过的示例行将按实际数据校验，请完整替换示例编号和金额。
+
+- **运营简报 → 自定义简报**　从 28 个指标和 5 类提醒中勾选。点「添加汇报项」另加最多 24 个公式、手填数字或文字汇报。可计算每单广告费、设超额提醒、记录新品计划，再导出 CSV。简报按账号和店铺保存，手填值只用于对应的起止日期。
+- **广告表现 → 导入广告报表**　原表支持 CSV、TSV、XLSX 或单份报表 ZIP。有日期列的商品日报可按天核算。没有日期列的整段汇总单独查看，可以在简报中附上最多两份，保留原表各自的统计范围。
+- **数据中心 → 报表下载清单**　列出美国站常用英文名、接口类型和导入方式。Seller Center 的 Item Report 可导入商品和 Item ID 对照。[下载清单 CSV](docs/reports.csv) · [报表选择、匹配与核对](docs/reports.md) · [查看广告预览](docs/ad-preview.png)
+
+![运营简报中的公式、手填数字和本期进展](docs/brief.png)
+
+## API 与 AI 设置
 
 管理员登录本地版后点顶部 **API 与 AI**，或进入 **管理 → API 与 AI 设置**。[查看分步接入指南](docs/connections.md)
 
-- **Walmart Marketplace**　先选真实店铺，填写对应的 Client ID 和 Client Secret，点「测试并启用」。授权通过后，在数据中心分别预览商品、订单和 WFS 库存。广告 API 尚待授权，可在同页进入广告 CSV 导入。
+- **Walmart Connect**　也可从「广告表现 → 广告 API 设置」进入。获批后按广告合作伙伴签名方式配置，分别测试报表日期和广告主活动读取权限。绩效数据仍需手动导入。
+- **Walmart Marketplace**　先选真实店铺，填写对应的 Client ID 和 Client Secret，点「测试并启用」。授权通过后，在数据中心分别预览商品、订单和 WFS 库存。
 - **AI 模型**　安装并启动 Ollama 后，可读取已安装的模型或确认下载 Qwen2.5 3B / 7B。也可选择 OpenAI 或 DeepSeek，填写 API Key，读取可用模型并测试。测试成功后到「运营简报」提问。
 - **密钥与费用**　各店单独配置。网页填写的密钥仅在本机服务进程内存中使用，退出登录不会断开，停止程序后清除。云模型的测试和每次提问都需管理员确认，可能产生费用。离线演示的凭据输入框已禁用。
-- 从 1.2 升级无需迁移数据库。先备份并停止旧程序，再解压到新目录，沿用原数据目录。
+- 从 1.2 或 1.3 升级时，先备份并停止旧程序，再解压到新目录，沿用原数据目录。启动时会自动创建新增表。
 
 ![本地版的 API 与 AI 设置，示例店铺尚未连接](docs/connections.png)
 
@@ -40,7 +52,7 @@
 
 ## 先体验
 
-下载并解压完整代码。在浏览器打开 `demo.html` 即可查看模拟数据。这个文件无需登录、联网或安装依赖。可在 121 天的模拟数据内自定义日期、搜索商品、筛查异常、试算价格、导出模拟表格。演示只读，今天按生成文件时的美国中部日期显示。请使用近期版本的 Chrome、Edge、Firefox 或 Safari 打开。请勿把截图中的金额当作实际经营结果。
+下载并解压完整代码。在浏览器打开 `demo.html` 即可查看模拟数据。这个文件无需登录、联网或安装依赖。可在 121 天的模拟数据内自定义日期、搜索商品、筛查异常、试算价格、导出模拟表格。可以临时自定义简报，刷新后重置。演示不接收凭据或真实文件，今天按生成文件时的美国中部日期显示。请使用近期版本的 Chrome、Edge、Firefox 或 Safari 打开。请勿把截图中的金额当作实际经营结果。
 
 ## 开始使用本地版
 
@@ -64,13 +76,13 @@
 
 ## 真实店铺和 API
 
-**不需要在聊天、仓库或报表里填写密钥。** 所有功能均可从标准 CSV 开始，具体查看[报表指南](docs/data.md)。原始 Seller Center 和 Walmart Connect 文件需先按模板转换；首版不自动识别任意平台报表。
+**不需要在聊天、仓库或报表里填写密钥。** 可以使用[标准 CSV 模板](docs/data.md)。[报表清单](docs/reports.md)中标注支持原表的项目可直接选择下载文件，其他项目需按模板整理。
 
 Marketplace 连接器仅适用于美国站卖家自有的 client credentials，数据中心采用先预览、再确认导入本机的模式，销量日报另提供单独的只读快照。只请求 token、商品、订单和 WFS 可售库存。不会改价、修改库存、发货、取消订单或调整广告。当前使用模拟响应验证，尚未用真实凭据核对。WFS 接口路径、分页及可售数量字段尤其需要按账号的当前文档验证。不能识别的响应会中止，缺失的 SKU 不会被清零。
 
 1. 在「API 与 AI 设置」检查顶部店铺名称和编号，按[接入指南](docs/connections.md)测试授权。测试只请求访问令牌，不导入报表。新凭据验证失败时保留原连接。
 2. 进入该店的「数据中心」。先预览商品，再预览订单和库存，检查 SKU、总量、日期、行金额、部分取消和可售数量后再确认。订单拉取默认含今天在内近 7 天，首次应另补足至少 30 个完整日的订单。旧订单变更需另行更新。关闭工作台后不会继续抓取。
-3. 广告 API 未接入。先导入广告日明细，并在「广告数据完整性」核对起止日期。没有投广告也需核实后标记。缺数据时广告后利润会留空。
+3. 在「广告表现」导入推广商品日报，在「广告数据完整性」核对起止日期。没有投广告的日期也需核实后标记。缺数据时广告后利润会留空。Walmart Connect 获批后另行测试，广告报表日期测试不会自动导入明细。
 
 原有启动方式仍可选。以店铺编号 2 为例，先停止现有进程，在私密终端执行 `launch.bat --connect 2`（Windows）或 `sh launch.command --connect 2`（macOS / Linux），按提示输入凭据后访问终端显示的本机地址。也可以使用系统环境变量 `WM_<编号>_CLIENT_ID` 与 `WM_<编号>_CLIENT_SECRET`。网页断开连接只在本次运行生效，重启会再次读取启动配置。不要把密钥写入代码、Git 或启动脚本。
 
@@ -91,6 +103,7 @@ Marketplace 连接器仅适用于美国站卖家自有的 client credentials，�
 python3 -m venv .venv
 .venv/bin/python -m pip install --require-hashes -r requirements.lock
 .venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m harbor.templates
 .venv/bin/python -m tools.demo demo.html
 .venv/bin/python start.py --no-browser
 ```
@@ -100,3 +113,7 @@ python3 -m venv .venv
 运行模拟接口下的浏览器时钟测试可用 `python tests/browser_live.py --chromium /usr/bin/chromium --python .venv/bin/python`，测试初次拉取、5 分钟更新、停止和手动刷新。
 
 运行 `python tests/browser_connections.py --chromium /usr/bin/chromium --python .venv/bin/python` 验证配置、授权、预览、下载、问答、切店与断开流程。测试模拟所有上游响应，无需真实密钥或模型文件。
+
+在安装了 Playwright 和 cryptography 的测试环境运行 `python tests/browser_reports.py --chromium /usr/bin/chromium --python .venv/bin/python`，验证个人简报、签名测试、核验广告主、原表匹配、独立分析和报表清单导出。
+
+运行 `python tests/browser_templates.py --chromium /usr/bin/chromium --python .venv/bin/python`，比较本地版、离线演示、打包模板与各个 CSV 文件，检查原样示例不会写入店铺。

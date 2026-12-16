@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import connections, models
+from . import ad_periods, advertising, briefing, connections, models, reports, templates
 from . import db as storage
 from .daily import capture, daily_sales
 from .db import audit, daylist, rows, stamp, today
@@ -254,10 +254,10 @@ def session(req: Request, db=DB):
         today=today().isoformat(),
         reportDays=REPORT_DAYS,
         ai=any(s["model"] for s in stores),
-        specs={
-            k: dict(label=v[0], fields=v[1], keys=v[2], sample=v[3], notes=v[4])
-            for k, v in SPECS.items()
-        },
+        sources=reports.SOURCES,
+        adReports=reports.AD_REPORTS,
+        specs=templates.specs(),
+        templateArchive=templates.encoded_archive(),
     )
 
 
@@ -431,6 +431,9 @@ def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=
     if not sku:
         data["matrix"] = daily_sales(db, s)
         data.update(
+            brief=briefing.read(db, sid, u["id"], data["start"], data["end"]),
+            adViews=reports.views(db, sid, data["start"], data["end"]),
+            adPeriods=ad_periods.summaries(db, sid),
             members=members(db, sid),
             tasks=rows(
                 db,
@@ -446,14 +449,45 @@ def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=
     return data
 
 
+@app.get("/api/{sid}/ad-periods/{report_id}")
+def ad_period(sid: int, report_id: int, db=DB, u=USER):
+    db.execute("BEGIN")
+    check(db, u, sid)
+    return ad_periods.read(db, sid, report_id)
+
+
+@app.post("/api/{sid}/brief")
+def update_brief(sid: int, b: briefing.Update, db=DB, u=USER):
+    check(db, u, sid, True)
+    stop = span(b.end, b.days)
+    start = stop - timedelta(days=b.days - 1)
+    return briefing.save(db, sid, u["id"], start.isoformat(), stop.isoformat(), b)
+
+
 class Batch(Body):
     kind: str
-    content: str = Field(default="", max_length=10_485_760)
+    content: str = Field(default="", max_length=13_981_016)
     source: str = "csv"
     days: int = Field(default=7, ge=1, le=30)
+    mapping: dict[str, int] | None = Field(default=None, max_length=20)
+    items: dict[str, str] = Field(default_factory=dict, max_length=30)
+    links_only: StrictBool = False
+    analysis: StrictBool = False
+    period_start: str = Field(default="", max_length=10)
+    period_end: str = Field(default="", max_length=10)
+    dates_unknown: StrictBool = False
+    all_time: StrictBool = False
+    attribution_days: Literal["", "1", "3", "7", "14", "28", "30"] = ""
 
 
-def load_rows(db, sid, kind, data, source):
+def load_rows(db, sid, kind, data, source, meta=None):
+    if kind == "ads":
+        if meta and meta.get("period"):
+            return ad_periods.save(db, sid, data, meta)
+        reports.guard_ads(db, sid, data, meta)
+        if meta and meta.get("analysis"):
+            reports.save_breakdown(db, sid, data, meta)
+            return
     if kind == "stock" and source == "api":
         current = {
             p["sku"]: p for p in rows(db, "SELECT sku,inbound,eta FROM products WHERE store=?", sid)
@@ -466,7 +500,10 @@ def load_rows(db, sid, kind, data, source):
             )
             for x in data
         ]
-    apply(db, sid, kind, data)
+    if not meta or meta["report"] != "links":
+        apply(db, sid, kind, data)
+    if meta:
+        reports.link_items(db, sid, meta["links"])
     if kind == "orders":
         at = stamp()
         db.executemany(
@@ -482,6 +519,8 @@ def revision(db, sid):
 @app.post("/api/{sid}/preview")
 def preview(sid: int, b: Batch, db=DB, u=USER):
     s = check(db, u, sid, True)
+    meta = None
+    source = b.source
     if u["role"] != "admin" and (b.kind in ("costs", "payouts") or b.source == "api"):
         raise HTTPException(403, "此操作仅限管理员")
     if b.source == "api":
@@ -490,12 +529,24 @@ def preview(sid: int, b: Batch, db=DB, u=USER):
         with exclusive(refresh_locks[sid]):
             data = Marketplace(sid).fetch(b.kind, b.days)
     elif b.source == "csv":
+        if len(b.content.encode("utf-8")) > 10_485_760:
+            raise Invalid("文件过大，请拆分为 10 MB 以内的报表。")
         data = parse(b.kind, b.content)
+    elif b.source == "upload":
+        db.execute("BEGIN")
+        data, meta, review = reports.prepare(db, sid, b)
+        if review:
+            return {"match": review}
+        source = "Walmart" if meta else "csv"
     else:
         raise Invalid("未知来源")
-    db.execute("BEGIN")
+    skipped_sample = False
+    if source == "csv":
+        data, skipped_sample = templates.exclude_sample(b.kind, data)
+    if not db.in_transaction:
+        db.execute("BEGIN")
     rev = revision(db, sid)
-    load_rows(db, sid, b.kind, data, b.source)
+    load_rows(db, sid, b.kind, data, source, meta)
     db.rollback()
     token = secrets.token_urlsafe(32)
     with gate:
@@ -505,8 +556,15 @@ def preview(sid: int, b: Batch, db=DB, u=USER):
                 del pending[t]
         if len(pending) >= 12:
             raise Invalid("等待确认的预览过多，请稍后重试")
-        pending[token] = (now + 300, u["id"], sid, b.kind, b.source, data, rev)
-    return {"token": token, "count": len(data), "sample": data[:4], "kind": b.kind}
+        pending[token] = (now + 300, u["id"], sid, b.kind, source, data, rev, meta)
+    return {
+        "token": token,
+        "count": len(data),
+        "sample": data[:4],
+        "skipped_sample": skipped_sample,
+        "kind": b.kind,
+        "report": {k: v for k, v in meta.items() if k not in ("links", "slot")} if meta else None,
+    }
 
 
 class Confirm(Body):
@@ -522,15 +580,26 @@ def commit(sid: int, b: Confirm, db=DB, u=USER):
         if not pack or pack[1:3] != (u["id"], sid) or pack[0] <= time.monotonic():
             raise Invalid("预览失效，请重新预览")
         del pending[b.token]
-    _, _, _, kind, source, data, rev = pack
+    _, _, _, kind, source, data, rev, meta = pack
     if revision(db, sid) != rev:
         raise Invalid("预览后店铺数据已变动，请重新预览")
     if u["role"] != "admin" and (kind in ("costs", "payouts") or source == "api"):
         raise HTTPException(403, "权限已变更")
-    load_rows(db, sid, kind, data, source)
-    audit(db, sid, u["name"], f"{source.upper()} · {SPECS[kind][0]} · {len(data)} 行")
+    report_id = load_rows(db, sid, kind, data, source, meta)
+    label = meta["title"] if meta else SPECS[kind][0]
+    if meta and meta["window"]:
+        label += " · " + meta["window"]
+    if report_id:
+        label += " · " + (
+            "全部时间"
+            if meta["all_time"]
+            else meta["start"] + " 至 " + meta["end"]
+            if meta["start"]
+            else "日期待核实"
+        )
+    audit(db, sid, u["name"], f"{source.upper()} · {label} · {len(data)} 行")
     db.commit()
-    return {"count": len(data)}
+    return {"count": len(data), **({"report_id": report_id} if report_id else {})}
 
 
 class Coverage(Body):
@@ -572,6 +641,7 @@ def connection_status(store, user):
 
 refresh_locks = defaultdict(Lock)
 model_locks = defaultdict(Lock)
+advertising_locks = defaultdict(Lock)
 
 
 @contextmanager
@@ -610,6 +680,45 @@ def manage_marketplace(sid: int, b: MarketChange, db=DB, u=ADMIN):
                 )
             Marketplace(sid).test(account)
             connections.set_seller(sid, replace(account, verified=stamp()))
+        return connection_status(store, u)
+
+
+class AdvertisingChange(Body):
+    action: Literal["enable", "check", "disconnect", "verify_advertiser"]
+    advertiser_id: str = Field(default="", max_length=24)
+    consumer_id: SecretStr = SecretStr("")
+    token: SecretStr = SecretStr("")
+    version: str = Field(default="1", max_length=8)
+    private_key: SecretStr = SecretStr("")
+
+
+@app.post("/api/{sid}/connections/advertising")
+def manage_advertising(sid: int, b: AdvertisingChange, db=DB, u=ADMIN):
+    store = check(db, u, sid, True)
+    if store["demo"]:
+        raise Invalid("请先新建真实店铺，再连接 Walmart Connect。")
+    with exclusive(advertising_locks[sid]):
+        if b.action == "disconnect":
+            connections.set_advertiser(sid, None)
+        else:
+            if b.action == "enable":
+                account = advertising.account(
+                    b.advertiser_id,
+                    b.consumer_id.get_secret_value(),
+                    b.token.get_secret_value(),
+                    b.version,
+                    b.private_key.get_secret_value(),
+                )
+            else:
+                account = connections.advertiser(sid)
+                if not account:
+                    raise Invalid("请先测试广告 API。")
+            if b.action == "verify_advertiser":
+                return {
+                    "campaigns": advertising.campaign_count(account),
+                    "suffix": account.advertiser_id[-4:],
+                }
+            connections.set_advertiser(sid, advertising.verify(account))
         return connection_status(store, u)
 
 
@@ -703,12 +812,7 @@ def ask(sid: int, b: Ask, db=DB, u=USER):
         if (b.provider, expected) != (model.provider, model.name):
             raise Invalid("模型设置已变更，请先刷新页面。")
         question = clean(b.question, 300)
-        account = connections.seller(sid)
-        private = [model.key]
-        if account:
-            private.extend([account.client_id, account.secret])
-        if any(value and value in question for value in private):
-            raise Invalid("请先从问题中移除卖家凭据或模型密钥。")
+        connections.protect_text(sid, question)
         result = report(db, s, span(b.end, b.days), b.days)
         return {"answer": models.ask(model, result, question, b.details)}
 

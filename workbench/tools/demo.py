@@ -53,10 +53,66 @@ def sample_data(client):
                     refunds=r["refunds"],
                 )
             )
+        # Only fictional demo rows are bundled. Do not read local ad report files.
+        terms = report(db, store, last, len(history))["terms"]
+    periods = []
+    for identifier, (name, label) in enumerate(session["adReports"].items(), 1):
+        if name not in ("adItem", "itemKeyword"):
+            continue
+        by_sku = {p["sku"]: p for p in products}
+        detail = []
+        for i, original in enumerate(terms):
+            if name == "itemKeyword" and i % 4 == 0:
+                continue
+            row = dict(original)
+            sku = row["sku"]
+            row.update(
+                title=by_sku[sku]["title"],
+                item=str(905000000 + i),
+                group=str(1100 + i // 5),
+                impressions=row["clicks"] * 53,
+                orders=row["attributed"] // 3800,
+                units=row["attributed"] // 3400,
+                cart=row["clicks"] // 9,
+                views=row["clicks"] * 2,
+            )
+            if name == "itemKeyword":
+                row.update(search=row["term"] + " home", match="broad" if i % 2 else "phrase")
+            else:
+                row.pop("term")
+            detail.append(row)
+        summary = dict(
+            title=label[0],
+            report=name,
+            window="14 天",
+            start="",
+            end="",
+            all_time=True,
+            raw=len(detail),
+            id=identifier,
+            sku_count=len({r["sku"] for r in detail}),
+            search_count=len({r["search"] for r in detail if "search" in r}),
+            unmatched=0,
+            **{
+                k: sum(r[k] for r in detail)
+                for k in (
+                    "clicks",
+                    "impressions",
+                    "orders",
+                    "units",
+                    "spend",
+                    "attributed",
+                    "views",
+                    "cart",
+                )
+            },
+        )
+        periods.append(dict(summary, rows=detail))
+    base["adPeriods"] = [{k: v for k, v in m.items() if k != "rows"} for m in periods]
     # Keep the portable file small without any external scripts or CDN.
     body = json.dumps(history, ensure_ascii=False, separators=(",", ":")).encode()
     archive = b64encode(gzip.compress(body, mtime=0)).decode("ascii")
-    return dict(session=session, base=base, archive=archive)
+    return dict(session=session, base=base, archive=archive, periods=periods)
 
 
 def build(target):
@@ -85,7 +141,15 @@ def build(target):
         f"<script>window.SAMPLE={payload}</script><script>{reader}</script>"
         f"<script>{contents('art.js')}</script>",
     )
-    for name in ("period.js", "daily.js", "connections.js", "app.js"):
+    for name in (
+        "period.js",
+        "daily.js",
+        "connections.js",
+        "ad-periods.js",
+        "reports.js",
+        "brief.js",
+        "app.js",
+    ):
         html = html.replace(
             f'<script src="/web/{name}"></script>', f"<script>{contents(name)}</script>"
         )

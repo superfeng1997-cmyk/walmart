@@ -224,6 +224,7 @@ def report(db, store, end, days, only=None):
         end=last,
         days=days,
         covered=sum(d in covers for d in dates),
+        priorCovered=sum(d in covers for d in prior),
         total=summary(dates, full),
         before=summary(prior, prev_full),
         products=sorted(bysku.values(), key=lambda p: -p["stats"]["sales"]),
