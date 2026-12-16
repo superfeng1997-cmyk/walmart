@@ -18,6 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
+from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
@@ -235,6 +236,26 @@ def logout(req: Request, db=DB):
     return r
 
 
+class Shutdown(Body):
+    confirm: StrictBool
+
+
+@app.post("/api/shutdown")
+def shutdown(b: Shutdown, req: Request, db=DB, u=ADMIN):
+    stop = getattr(req.app.state, "request_shutdown", None)
+    if not callable(stop):
+        raise HTTPException(409, "当前启动方式不支持从页面退出工作台")
+    if not b.confirm:
+        raise Invalid("请确认退出工作台")
+    db.execute("DELETE FROM sessions")
+    db.commit()
+    # Ask our own launcher to exit only once the response has been sent. Uvicorn
+    # drains active requests before lifespan cleanup releases temporary connections.
+    res = JSONResponse({"ok": True}, background=BackgroundTask(stop))
+    res.delete_cookie(COOKIE)
+    return res
+
+
 @app.get("/api/session")
 def session(req: Request, db=DB):
     u = signed_in(db, req)
@@ -246,6 +267,7 @@ def session(req: Request, db=DB):
         s.update(connection_status(s, actor))
     return dict(
         user={k: u[k] for k in ("id", "name", "role")},
+        canShutdown=callable(getattr(req.app.state, "request_shutdown", None)),
         stores=stores,
         today=today().isoformat(),
         reportDays=REPORT_DAYS,
@@ -845,7 +867,13 @@ def analyze_ads(sid: int, b: ad_analysis.Request, req: Request, db=DB, u=ADMIN):
 
 @app.head("/")
 def desktop_probe():
-    return Response(status_code=204, headers={"X-Harbor-Instance": desktop.instance_id()})
+    return Response(
+        status_code=204,
+        headers={
+            "X-Harbor-Instance": desktop.instance_id(),
+            "X-Harbor-Launcher": desktop.SHORTCUT_VERSION,
+        },
+    )
 
 
 @app.get("/")

@@ -5,6 +5,8 @@ walmart工作
 
 [本地启动与使用说明](workbench/README.md) · [连接 Walmart 与 AI 模型](workbench/docs/connections.md) · [产品方案](workbench/docs/plan.md) · [报表指南](workbench/docs/data.md)
 
+**1.11 · 桌面后台启动**　首次在新版文件夹运行一次启动脚本，以后双击桌面「Harbor 工作台」只打开浏览器。端口被其他程序占用时自动换用空闲端口。点击右上角头像，选择「退出工作台」并确认即可停止本机服务。[升级与启动说明](workbench/README.md#桌面快捷方式) · [退出入口](workbench/docs/desktop-exit.png)
+
 **1.10 · 使用 ChatGPT 订阅**　在「API 与 AI → AI 模型 → ChatGPT 订阅」安装官方 Codex 组件并登录。账号具有 Codex 权限时，就可以进行广告解读、追问和运营简报问答，无需 OpenAI API Key。按当前账号的 Codex 用量规则使用。[如何登录和停用](workbench/docs/connections.md#chatgpt-订阅) · [查看登录入口](workbench/docs/codex-login.png)
 
 **1.9 · 从桌面启动**　Mac 支持 Apple 芯片和 Intel 处理器。安装 Python 并解压后，Mac 双击 `launch.command`，Windows 双击 `launch.bat`。首次成功运行会在桌面生成「Harbor 工作台」，以后双击图标即可打开。[安装和重建快捷方式](workbench/README.md#桌面快捷方式)

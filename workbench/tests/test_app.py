@@ -51,6 +51,32 @@ class Workspace(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         return r.json()
 
+    def test_shutdown_requires_managed_local_server_admin_same_origin_and_confirmation(self):
+        payload = {"confirm": True}
+        self.assertFalse(self.c.get("/api/session").json()["canShutdown"])
+        self.post("shutdown", payload, 409)
+        with patch.object(app.state, "request_shutdown", create=True) as stop:
+            self.assertTrue(self.c.get("/api/session").json()["canShutdown"])
+            self.post("shutdown", {}, 422)
+            self.post("shutdown", {"confirm": "true"}, 422)
+            self.post("shutdown", {"confirm": False}, 400)
+            self.post("shutdown", {"confirm": True, "pid": 0}, 422)
+            for headers in ({"Origin": "https://elsewhere.invalid"}, {"X-Harbor": ""}):
+                reply = self.c.post("/api/shutdown", headers=headers, json=payload)
+                self.assertEqual(reply.status_code, 403)
+            self.post("logout", {})
+            self.post("shutdown", payload, 401)
+            stop.assert_not_called()
+            self.post("login", self.admin)
+            self.post("login", self.admin)
+            self.assertEqual(self.post("shutdown", payload), {"ok": True})
+            stop.assert_called_once_with()
+            self.assertNotIn("harbor_session", self.c.cookies)
+            with db.connect() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 0)
+            self.post("login", self.admin)
+            self.assertEqual(self.report()["products"][0]["title"], "灯")
+
     def test_owner_store_isolation(self):
         self.save("products", "A-001,Other,0,PUBLISHED", 2)
         self.assertEqual(self.report()["products"][0]["title"], "灯")

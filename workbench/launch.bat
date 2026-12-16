@@ -17,6 +17,12 @@ if not errorlevel 1 goto run
 .venv\Scripts\python.exe -m pip install --require-hashes -r requirements.lock || goto error
 copy /y requirements.lock .venv\harbor-installed.lock >nul
 :run
+if not "%~1"=="" goto console
+if not exist ".venv\Scripts\pythonw.exe" goto needpython
+start "" ".venv\Scripts\pythonw.exe" start.py --background
+if errorlevel 1 goto error
+exit /b 0
+:console
 .venv\Scripts\python.exe start.py %*
 if errorlevel 1 goto error
 exit /b 0

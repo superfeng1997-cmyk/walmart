@@ -147,7 +147,7 @@ async function api(path, body, streamSignal) {
 }
 const path = (s) => store.id + "/" + s;
 const brand = `<div class="logo">${logo}<strong>Harbor</strong></div>`;
-function auth(setup) {
+function clearSession() {
   reportFiles.reset();
   adAnalysis.clear();
   if (session?.user) storeSelection(null);
@@ -160,6 +160,9 @@ function auth(setup) {
   list = [];
   preview = null;
   modelAnswer = "";
+}
+function auth(setup) {
+  clearSession();
   root.innerHTML = `<main class="auth"><section class="welcome">${brand}<div><small>WALMART &nbsp; / &nbsp; UNITED STATES</small><h1>让经营数据<br>落到每个 SKU 上。</h1><p>销售与利润 &nbsp; / &nbsp; WFS 补货 &nbsp; / &nbsp; 广告分析</p></div>
  <svg viewBox="0 0 600 240" fill="none" aria-hidden="true">${Array.from({ length: 17 }, (_, i) => `<path d="M-40 ${200 + i * 5} C140 ${260 - i * 10} 260 ${60 + i * 10} 390 ${130 - i * 4} S560 ${120 - i * 11} 660 ${40 + i * 10}" stroke="#8ad6ff" opacity="${0.12 + 0.03 * i}"/>`).join("")}</svg><span>本地工作台 &nbsp; · &nbsp; 数据保存在运行电脑上</span></section>
  <div class="authright"><form id="${setup ? "setup" : "login"}" class="stack">
@@ -1079,10 +1082,35 @@ async function inspect(batch, received) {
   );
 }
 function profile() {
+  const options = offline
+    ? hint("离线演示仅供查看。要使用自己的数据，请启动本地版。")
+    : btn("password", "修改密码", "edit") + btn("logout", "退出登录", "exit");
+  const stop =
+    !offline && session.canShutdown
+      ? `<div class="service-control">${btn("shutdown", "退出工作台", "power")}<small>关闭网页后，工作台仍在后台运行。退出工作台会停止本机服务。</small></div>`
+      : "";
   dialog(
     "个人账号",
-    `<div class="stack"><h2>${esc(session.user.name)} · ${offline ? "离线演示" : "本机账号"}</h2>${offline ? hint("离线演示仅供查看。要使用自己的数据，请启动本地版。") : btn("password", "修改密码", "edit") + btn("logout", "退出登录", "exit")}</div>`,
+    `<div class="stack"><h2>${esc(session.user.name)} · ${offline ? "离线演示" : "本机账号"}</h2>${options}${stop}</div>`,
   );
+}
+function stopped() {
+  modal.close();
+  modal.replaceChildren();
+  clearSession();
+  root.innerHTML = `<main class="first stopped" role="status">${logo}<h1>已退出 Harbor 工作台</h1>
+    <p>可以关闭此页面了。<br>下次双击桌面的「Harbor 工作台」即可。</p></main>`;
+}
+let desktopChannel;
+if (!offline && window.BroadcastChannel) {
+  try {
+    desktopChannel = new BroadcastChannel("harbor.desktop");
+    desktopChannel.onmessage = (e) => {
+      if (e.data === "shutdown") stopped();
+    };
+  } catch {
+    // If cross-tab messaging is disabled, the server still signs out all sessions.
+  }
 }
 function search() {
   dialog(
@@ -1221,6 +1249,16 @@ async function action(k, v) {
       reset();
       auth(false);
       break;
+    case "shutdown":
+      if (offline || !session.canShutdown) return;
+      return dialog(
+        "退出工作台？",
+        `<form id="shutdown" class="stack">
+          <p>本机服务将停止，所有页面都会退出登录，临时 API 和 AI 连接会断开。请先保存其他页面的编辑内容。</p>
+          ${hint("已保存的店铺数据、报表和 AI 记忆会保留在本机。")}
+          <div class="formgrid">${btn("close", "取消")}<button class="primary" type="submit">${icon("power", 16)}确认退出</button></div>
+        </form>`,
+      );
   }
 }
 async function submitForm(form) {
@@ -1233,6 +1271,10 @@ async function submitForm(form) {
     throw Error("演示文件仅支持查看。请运行本地版使用此功能。");
   const post = (k, b = values) => api(path(k), b);
   switch (form.getAttribute("id")) {
+    case "shutdown":
+      await api("shutdown", { confirm: true });
+      desktopChannel?.postMessage("shutdown");
+      return stopped();
     case "setup":
       values.demo = fd.has("demo");
     case "login":

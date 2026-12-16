@@ -275,6 +275,24 @@ code {
 .first > svg {
   color: var(--blue);
 }
+.stopped {
+  min-height: 100dvh;
+  justify-content: center;
+  background: white;
+}
+.service-control {
+  display: grid;
+  gap: 9px;
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap);
+}
+.service-control button {
+  color: #b33242;
+}
+.service-control button:hover {
+  background: #fff5f5;
+  border-color: #ecc0c5;
+}
 aside {
   background: var(--nav);
   position: fixed;

@@ -36,4 +36,8 @@ if ! cmp -s requirements.lock .venv/harbor-installed.lock; then
     .venv/bin/python -m pip install --require-hashes -r requirements.lock
     cp requirements.lock .venv/harbor-installed.lock
 fi
+if [ "$#" -eq 0 ] && [ "$(uname -s)" = Darwin ]; then
+    nohup .venv/bin/python start.py --background </dev/null >/dev/null 2>&1 &
+    exit 0
+fi
 exec .venv/bin/python start.py "$@"

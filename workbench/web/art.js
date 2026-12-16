@@ -39,6 +39,7 @@ const marks = {
   bars: "M3 6h18 M3 12h18 M3 18h18",
   edit: "M4 15L16 3l5 5L9 20l-6 1z M13 6l5 5",
   exit: "M9 3H4v18h5 M10 12h12m-5-5 5 5-5 5",
+  power: "M12 2v10 M6.5 5.8a9 9 0 1 0 11 0",
   check: "M4 12l5 5L20 6",
   percent: "M4 20L20 4 M7 4a3 3 0 1 0 .01 0 M17 14a3 3 0 1 0 .01 0",
   trend: "M2 6l8 8 4-4 8 8 M15 18h7v-7",
