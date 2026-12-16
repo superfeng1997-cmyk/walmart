@@ -26,7 +26,8 @@ def sample_data(client):
     assert not store["ready"] and not store["marketplace"] and not store["model"]
     snapshot = client.get("/api/1/report?days=1").raise_for_status().json()
     base = {
-        k: snapshot[k] for k in ("earliest", "latest", "shortHistory", "matrix", "log", "adGoals")
+        k: snapshot[k]
+        for k in ("earliest", "latest", "shortHistory", "matrix", "log", "adGoals", "adMemory")
     }
     products = sorted(snapshot["products"], key=lambda p: p["sku"])
     for p in products:
@@ -148,6 +149,7 @@ def build(target):
         "reports.js",
         "brief.js",
         "ad-metrics.js",
+        "ad-memory.js",
         "ad-chat.js",
         "ad-analysis.js",
         "app.js",

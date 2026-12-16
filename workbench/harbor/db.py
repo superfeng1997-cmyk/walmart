@@ -131,6 +131,9 @@ def init():
         CREATE TABLE IF NOT EXISTS ad_goals(
           store INTEGER PRIMARY KEY REFERENCES stores, target_bp INTEGER NOT NULL,
           min_clicks INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS ad_memories(
+          store INTEGER REFERENCES stores, user INTEGER REFERENCES users,
+          version INTEGER NOT NULL, items TEXT NOT NULL, PRIMARY KEY(store,user));
         CREATE TABLE IF NOT EXISTS brief_settings(
           store INTEGER REFERENCES stores, user INTEGER REFERENCES users,
           layout TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(store,user));

@@ -22,6 +22,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
     ad_analysis,
+    ad_memory,
     ad_periods,
     advertising,
     briefing,
@@ -320,6 +321,7 @@ def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=
             brief=briefing.read(db, sid, u["id"], data["start"], data["end"]),
             adRevision=revision(db, sid) or 0,
             adGoals=ad_analysis.goals(db, sid),
+            adMemory=ad_memory.read(db, sid, u["id"]),
             adLedgers=ad_analysis.ledger_sources(db, sid, data["start"], data["end"]),
             adViews=reports.views(db, sid, data["start"], data["end"]),
             adPeriods=ad_periods.summaries(db, sid),
@@ -709,11 +711,23 @@ def set_ad_goals(sid: int, b: ad_analysis.Goals, db=DB, u=ADMIN):
     return {"ok": True}
 
 
-@app.post("/api/{sid}/ad-analysis")
-def analyze_ads(sid: int, b: ad_analysis.Request, req: Request, db=DB, u=ADMIN):
-    db.execute("BEGIN")
+@app.post("/api/{sid}/ad-memory")
+def change_ad_memory(sid: int, b: ad_memory.Change, db=DB, u=ADMIN):
     get_store(db, sid)
     with exclusive(model_locks[sid]):
+        db.execute("BEGIN IMMEDIATE")
+        saved = ad_memory.change(db, sid, u["id"], b)
+        # Keep rule text out of the activity log. Changes to personal preferences
+        # do not advance the shop's advertising data revision or discard a chat.
+        db.commit()
+        return saved
+
+
+@app.post("/api/{sid}/ad-analysis")
+def analyze_ads(sid: int, b: ad_analysis.Request, req: Request, db=DB, u=ADMIN):
+    get_store(db, sid)
+    with exclusive(model_locks[sid]):
+        db.execute("BEGIN")
         model = connections.model(sid)
         if not model or (b.provider, b.name) != (model.provider, model.name):
             raise Invalid("请先在「API 与 AI 设置」连接模型，或刷新已变更的设置。")
@@ -728,7 +742,8 @@ def analyze_ads(sid: int, b: ad_analysis.Request, req: Request, db=DB, u=ADMIN):
             raise Invalid(ad_analysis.STALE)
         stop = span(b.end, b.days)
         start = stop - timedelta(days=b.days - 1)
-        prompt = ad_analysis.build_prompt(db, sid, start.isoformat(), stop.isoformat(), b)
+        memories = ad_memory.for_analysis(db, sid, u["id"], b)
+        prompt = ad_analysis.build_prompt(db, sid, start.isoformat(), stop.isoformat(), b, memories)
         # Never hold a read transaction while waiting on the model.
         db.rollback()
         answer = models.generate(model, prompt)

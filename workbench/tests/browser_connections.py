@@ -38,6 +38,9 @@ def reply(self, req):
         return httpx.Response(200,json={"models":[{"name":"qwen2.5:3b"},{"name":"test:1b"}]})
     if url.endswith("/api/generate"):
         prompt=json.loads(req.content)["prompt"]
+        if "\n本店记忆 " in prompt:
+            context=json.loads(prompt.split("\n本店记忆 ")[1].split("\n")[0])
+            return httpx.Response(200,json={"response":"本机示例收到 "+" ".join(context)})
         if "\n本轮追问 " in prompt:
             assert "Local answer" in prompt and "首次解读及近期问答" in prompt
             return httpx.Response(200,json={"response":"本机追问 [A01]"})
@@ -53,7 +56,14 @@ def reply(self, req):
         if "\n广告数据 " in body["input"]:
             assert "private-campaign" not in body["input"] and "PRIVATE-SKU" not in body["input"]
             text="[A01] 先核对归因窗口，确认库存后再复盘。<img onerror='alert(1)'>"
-            if "\n本轮追问 " in body["input"]:
+            if body["model"]=="memory-test":
+                prompt=body["input"]
+                assert "仅本机使用的偏好" not in prompt
+                rules=json.loads(prompt.split("\n本店记忆 ")[1].split("\n")[0]) if "\n本店记忆 " in prompt else []
+                text="模拟解读 [A01] 先核对归因窗口，再复核库存。"
+                if rules:
+                    text+="\n本轮收到的偏好有 "+" ".join(rules)
+            elif "\n本轮追问 " in body["input"]:
                 prompt=body["input"]
                 current=json.loads(prompt.split("\n本轮追问 ")[1].split("\n广告数据 ")[0])
                 history=json.loads(prompt.split("\n首次解读及近期问答 ")[1].split("\n本轮追问 ")[0])

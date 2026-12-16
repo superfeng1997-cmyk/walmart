@@ -5,13 +5,13 @@ walmart工作
 
 [本地启动与使用说明](workbench/README.md) · [连接 Walmart 与 AI 模型](workbench/docs/connections.md) · [产品方案](workbench/docs/plan.md) · [报表指南](workbench/docs/data.md)
 
-**1.7 · AI 广告分析与追问**　在「广告表现」导入报表，进入「AI 广告分析」筛查投放。连接 Ollama、OpenAI 或 DeepSeek 后，点「生成 AI 解读」，在回答下方引用原文或投放编号继续提问。用「下载对话」保存完整问答和投放对照表。[查看对话示例](workbench/docs/ad-chat.png) · [查看分析页](workbench/docs/ad-analysis.png) · [核对指标与示例](workbench/docs/data.md#ai-广告分析)
+**1.8 · AI 广告分析的本店记忆**　在追问框中输入“请记住新品前 14 天先观察”，或从问答里点「记住这条」「存为记忆」。确认保存后，下次生成解读会自动带入适用的规则。可按店铺管理、限定分析重点、指定仅限本机 Ollama 使用。[查看本店记忆](workbench/docs/ad-memory.png) · [发送范围与隐私](workbench/docs/connections.md#本店记忆) · [查看追问示例](workbench/docs/ad-chat.png)
 
 一个本机管理员账号可以切换多家店铺，分别管理商品、成本、库存和简报。升级时请先[备份原数据库](workbench/README.md#数据保存与恢复)，继续用原管理员账号登录。
 
 [9 份 CSV 模板](workbench/templates)均含一行填写示例。在「数据中心」可以逐份下载或一次打包。支持按店铺自定义运营简报，在「API 与 AI」单独设置 Walmart Connect 广告 API。[美国站下载清单](workbench/docs/reports.csv) · [报表导入与核对](workbench/docs/reports.md)
 
-下载并解压后，进入 `workbench` 目录。用浏览器打开 `demo.html`，在「AI 广告分析」点「体验示例对话」。示例按本机规则回答，不联网或调用模型。
+下载并解压后，进入 `workbench` 目录。用浏览器打开 `demo.html`，在「AI 广告分析」点「体验示例对话」。示例按本机规则回答，不联网或调用模型，刷新后重置。请启动本地版长期保存记忆。
 
 要连接真实店铺，请启动本地版并以管理员登录，点击顶部「API 与 AI」。可按店铺分别测试 Walmart Marketplace 和 Walmart Connect，选择本机 Ollama、OpenAI 或 DeepSeek。广告 API 当前仅支持只读测试，绩效数据仍从文件导入。离线演示仅展示设置流程。
 

@@ -13,6 +13,7 @@ const adChat = (() => {
       provider,
       model: request ? provider + " · " + request.name : "离线示例 · 未调用 AI",
       request: request && { ...request, confirm_cloud: false },
+      memoryIds: request?.memory_ids ?? adMemory.ids(focus, "demo"),
       conversation: reply?.conversation,
       turns: [{ question: request?.question || "", answer: reply?.answer ?? example(rows) }],
       draft: "",
@@ -67,35 +68,44 @@ const adChat = (() => {
       const row = a.rows[Number(n) - 1];
       return row ? link("analysis-detail", id + " " + row.title, row.id) : id;
     });
-    return `${turn.question ? `<div class="ac-user" aria-label="我的问题">${esc(turn.question)}</div>` : ""}
+    return `${turn.question ? `<div class="am-question"><div class="ac-user" aria-label="我的问题">${esc(turn.question)}</div>${btn("analysis-memory-question", "记住这条", "pin", "link", i)}</div>` : ""}
       <div class="ac-response"><span class="ac-mark">${icon("ai", 18)}</span>
         <div><div class="ac-name">${a.request ? "AI" : "示例"} · ${i ? "回答 " + i : "首次解读"}
           <button type="button" class="link" data-action="analysis-quote" data-v="${i}" title="选中一句话后引用，默认引用回答开头的 100 字">引用回答</button>
+          ${btn("analysis-memory-answer", "存为记忆", "pin", "link", i)}
           ${a.request && i > 0 && i < a.turns.length - 3 ? "<small>较早问答，下次追问时请手动引用</small>" : ""}</div>
         <div class="aa-answer">${text}</div></div>
       </div>`;
   }
 
   function composer(a) {
+    if (adMemory.revoked(a))
+      return hint("本轮使用的记忆已更改，已停止追问。可下载当前对话，再重新生成解读。", "amber");
     const cloud = a.request && a.request.provider !== "ollama";
+    const save = !a.sending && !!adMemory.command(a.draft);
+    const memoryNotice = a.memoryIds.length ? "、" + a.memoryIds.length + " 条本店记忆原文" : "";
     const notice = a.request
-      ? "每次追问附带本次报表指标、首次解读和最近 3 轮问答" +
+      ? "每次追问附带报表指标" +
+        memoryNotice +
+        "、首次解读和最近 3 轮问答" +
         (a.request.share_terms ? "，含所选词原文" : "") +
         "。请勿填写密钥。"
       : "示例按本机规则回答，连接模型后可自由追问。";
-    return `<form id="analysis-chat" autocomplete="off">
-      <div class="ac-shortcuts">${starters.map((q, i) => btn("analysis-suggest", q, "", "", i)).join("")}</div>
+    return `<form id="analysis-chat" class="${save ? "am-command" : ""}" autocomplete="off">
+      <div class="ac-shortcuts">${starters.map((q, i) => btn("analysis-suggest", q, "", "", i)).join("")}
+        ${btn("analysis-memory-draft", "记住规则", "pin")}</div>
       <div class="ac-write">
-        <textarea name="question" id="analysis-question" required maxlength="300" rows="2" aria-label="针对解读追问" aria-describedby="ac-notice" placeholder="针对上面的回答继续问，或引用一组投放…" ${a.sending ? "disabled" : ""}>${esc(a.sending ? "" : a.draft)}</textarea>
+        <textarea name="question" id="analysis-question" required maxlength="300" rows="2" aria-label="针对解读追问" aria-describedby="ac-notice" placeholder="继续追问，或输入「记住：」加上你希望下次沿用的规则…" ${a.sending ? "disabled" : ""}>${esc(a.sending ? "" : a.draft)}</textarea>
         <div class="ac-controls">
           <select id="analysis-insert" aria-label="引用投放编号" title="在问题中插入投放编号" ${a.sending ? "disabled" : ""}>${opts([["", "引用投放"], ...a.rows.map((r, i) => [ref(i), ref(i) + " " + r.title + " · " + r.context])], "")}</select>
           <span class="fill"></span><small class="ac-keys">Enter 发送 · Shift + Enter 换行</small>
           <small id="analysis-length">${a.sending ? 0 : a.draft.length}/300</small>
-          <button type="submit" class="primary" ${a.sending ? "disabled" : ""}>${a.sending ? "回答中…" : "发送追问"}${icon("arrow", 16)}</button>
+          <button type="submit" class="primary" ${a.sending ? "disabled" : ""}><span>${a.sending ? "回答中…" : save ? "保存记忆" : "发送追问"}</span>${icon("arrow", 16)}</button>
         </div>
       </div>
       ${a.error ? `<div class="errorbox" role="alert">${esc(a.error)}</div>` : ""}
-      ${cloud ? `<label class="check"><input type="checkbox" name="confirm_cloud" required ${a.sending ? "disabled" : ""}>同意本次向 ${esc(a.provider)} 发送追问、报表指标、首次解读和最近 3 轮问答${a.request.share_terms ? "（含所选词原文）" : ""}，并承担可能的 API 费用</label>` : ""}
+      <small class="am-local" role="status">确认后保存到本店，供下次解读使用。本次不发送给模型。</small>
+      ${cloud ? `<label class="check"><input type="checkbox" name="confirm_cloud" required ${a.sending || save ? "disabled" : ""}>同意本次向 ${esc(a.provider)} 发送追问、报表指标${memoryNotice}、首次解读和最近 3 轮问答${a.request.share_terms ? "（含所选词原文）" : ""}，并承担可能的 API 费用</label>` : ""}
       <small id="ac-notice">${cloud ? "请勿填写密钥。" : notice}对话仅留在当前页面，离开或切换分析范围前可下载保存。</small>
     </form>`;
   }
@@ -103,13 +113,14 @@ const adChat = (() => {
   function render(a, scope, focus) {
     return `<section class="panel box aa-reply" aria-label="AI 解读与追问">
       <div class="ac-head"><div class="row wrap">${icon("ai", 21)}<h2>AI 解读 · ${esc(focus)}</h2>${pill(a.model, a.request ? "purple" : "blue")}</div>
-        <div class="row wrap">${btn("analysis-text", "下载对话", "download")}${link("analysis-clear", "清空对话")}</div>
+        <div class="row wrap">${adMemory.button()}${btn("analysis-text", "下载对话", "download")}${link("analysis-clear", "清空对话")}</div>
       </div>
       <div class="ac-scope"><small>${esc(scope)} · 目标 ACOS ${num(R.adGoals.target_bp / 100)}%</small>
         <details><summary>查看 ${a.rows.length} 组投放</summary>
           <div class="aa-refs">${a.rows.map((r, i) => btn("analysis-detail", ref(i) + " " + r.title, "", "", r.id)).join("")}</div>
         </details>
       </div>
+      ${adMemory.context(a)}
       <div class="ac-thread" role="log" aria-label="解读与问答记录" tabindex="0">
         ${a.turns.map((t, i) => message(a, t, i)).join("")}
         ${a.sending ? `<div class="ac-user">${esc(a.sending)}</div><div class="ac-working" role="status">${icon("ai", 18)}正在结合首次解读和投放数据回答…</div>` : ""}
@@ -132,7 +143,7 @@ const adChat = (() => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.focus();
   }
-  function quote(a, index) {
+  function excerpt(a, index) {
     // Use raw model text, not the local SKU/title expanded in a reference link.
     const raw = a.turns[index].answer.replace(/\r\n?/g, "\n");
     const selection = window.getSelection();
@@ -147,8 +158,12 @@ const adChat = (() => {
       const selected = fragment.textContent.trim();
       if (selected && raw.includes(selected)) text = selected;
     }
-    const excerpt = Array.from(text.trim()).slice(0, 100).join("");
-    insert(`你提到「${excerpt}${text.trim().length > excerpt.length ? "…" : ""}」\n`);
+    return text.trim();
+  }
+  function quote(a, index) {
+    const text = excerpt(a, index);
+    const part = Array.from(text).slice(0, 100).join("");
+    insert(`你提到「${part}${text.length > part.length ? "…" : ""}」\n`);
   }
   function focusLatest() {
     const thread = $(".ac-thread");
@@ -159,7 +174,7 @@ const adChat = (() => {
       thread.scrollHeight - thread.clientHeight,
       thread.scrollTop + latest.getBoundingClientRect().top - thread.getBoundingClientRect().top - 12,
     );
-    $("#analysis-question").focus({ preventScroll: true });
+    $("#analysis-question")?.focus({ preventScroll: true });
   }
   async function send(a, form, refresh) {
     if (!a || a.sending) return;
@@ -211,5 +226,15 @@ const adChat = (() => {
     if (target.value && !waiting) insert(target.value + " ");
     target.value = "";
   });
-  return { start, render, send, ref, focusLatest, quote, suggest: (i) => insert(starters[i]), insert };
+  return {
+    start,
+    render,
+    send,
+    ref,
+    focusLatest,
+    quote,
+    excerpt,
+    suggest: (i) => insert(starters[i]),
+    insert,
+  };
 })();

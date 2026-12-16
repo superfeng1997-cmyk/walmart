@@ -4,12 +4,7 @@
 const adAnalysis = (() => {
   const { labels, dims } = adMetrics;
   const providers = { ollama: "本机 Ollama", openai: "OpenAI", deepseek: "DeepSeek" };
-  const focusLabels = {
-    overview: "综合诊断",
-    cost: "控制花费",
-    growth: "放量机会",
-    terms: "关键词优化",
-  };
+  const focusLabels = adMemory.focuses;
   let state = null;
   const clear = () => {
     state = null;
@@ -105,6 +100,7 @@ const adAnalysis = (() => {
     const s = current();
     return (
       (s.src.meta ? pill("整段 · " + range(s), "blue") : reportPeriod.button()) +
+      adMemory.button() +
       btn("analysis-help", "分析口径", "info") +
       (s.data?.items.length ? btn("analysis-export", "导出建议", "download") : "")
     );
@@ -211,6 +207,9 @@ const adAnalysis = (() => {
           (s.answer && !row
             ? btn("analysis-resume", "继续示例对话", "ai", "primary")
             : btn("analysis-example", "体验示例对话", "ai", "primary", row ? row.id : "")) +
+          (s.answer && !row && (s.answer.memoryIds.length || R.adMemory.items.length)
+            ? link("analysis-example", "重新体验解读")
+            : "") +
           (offline
             ? link("analysis-connect", "如何启用 AI 解读")
             : link("analysis-settings", "连接 AI 模型"))
@@ -443,6 +442,7 @@ const adAnalysis = (() => {
       <div><h2>需复核花费如何计算</h2><p>有花费且点击达到门槛的组里，将无归因销售和 ACOS 超过目标的组分开标记。需复核花费等于这两类的全部花费，实际可节省金额仍需验证。其他包含样本不足、无花费和数据待查。</p></div>
       <div><h2>ACOS 与点击成本</h2><p>ACOS = 花费 ÷ 归因销售额。ROAS = 归因销售额 ÷ 花费。CPC = 花费 ÷ 点击量。判断盈亏还需核对采购成本、佣金和 WFS 费用。先等归因窗口结束，再决定是否调整投放。</p></div>
       <div><h2>针对解读继续追问</h2><p>首次解读后，可引用回答或插入投放编号。筛选下方表格不会更换对话样本。每次追问都会带上首次解读和最近 3 轮问答。离开页面或更换分析范围前，请下载需要保留的对话。</p></div>
+      <div><h2>让下次解读记住你的要求</h2><p>在对话中输入“记住：新品前 14 天先观察”，确认后保存。也可以从问答中选一句存入「本店记忆」。新分析会按适用范围自动选中，可在发送前取消。记忆不会自动修改目标 ACOS 或实际投放。</p></div>
       ${hint("本机筛查按设定条件计算。AI 解读只在你发起时调用已连接的模型。所有建议由你复核，工作台不会修改广告。")}
     </div>`,
       true,
@@ -532,6 +532,11 @@ const adAnalysis = (() => {
     const info = row
       ? "选中的 1 组投放"
       : `当前筛选 ${num(chosen.length)} 组中花费最高的 ${sample.length} 组`;
+    const defaultFocus = row?.review
+      ? "cost"
+      : ["term", "search"].includes(s.dimension)
+        ? "terms"
+        : "overview";
     dialog(
       "生成 AI 解读",
       `<form id="analysis-ask" class="stack" autocomplete="off">
@@ -540,11 +545,12 @@ const adAnalysis = (() => {
       <small>${esc(scopeNote(s))} · ${dims[s.dimension]}</small>
       <details class="aa-preview"><summary>${info} · 查看样本</summary>
       ${sample.map((r, i) => `<p>${ref(i)} ${esc(r.title + " · " + r.context)}　${usd(r.spend)}</p>`).join("")}</details>
-      ${select("分析重点", "focus", Object.entries(focusLabels), row?.review ? "cost" : ["term", "search"].includes(s.dimension) ? "terms" : "overview")}
+      ${select("分析重点", "focus", Object.entries(focusLabels), defaultFocus)}
+      ${adMemory.preview(defaultFocus, m.provider)}
       ${field("补充问题（可选）", "question", "", "text", 'maxlength="300" placeholder="例如，哪些投放需要等归因窗口结束再判断？"')}
       <small>${cloud ? "将发送给 " + provider : "仅发送给本机 Ollama"}的数据包括原始问题、日期范围、归因窗口、分析目标、该来源合计和样本指标。默认用临时编号代替投放标识。请勿在问题中填写敏感信息。</small>
       ${share ? `<label class="check"><input name="share_terms" type="checkbox">附带所选维度的投放词、搜索词或匹配方式原文，用于分析词义</label>` : ""}
-      ${cloud ? `<label class="check"><input name="confirm_cloud" type="checkbox" required>同意本次向 ${provider} 发送上述数据并承担可能的 API 费用</label>` : ""}
+      ${cloud ? `<label class="check"><input name="confirm_cloud" type="checkbox" required>同意本次向 ${provider} 发送上述数据${R.adMemory.items.length ? "及勾选的记忆原文" : ""}，并承担可能的 API 费用</label>` : ""}
       ${submit(cloud ? "发送给 " + provider : "使用本机模型分析")}
     </form>`,
       true,
@@ -564,7 +570,10 @@ const adAnalysis = (() => {
   async function submitForm(form) {
     const s = current(),
       f = new FormData(form);
+    if (form.id.startsWith("analysis-memory-")) return adMemory.submitForm(s, form);
     if (form.id === "analysis-chat") {
+      const command = adMemory.command(form.elements.question.value);
+      if (command) return adMemory.editor(command[1], null, "command");
       const a = s.answer;
       return adChat.send(a, form, () => {
         if (!isCurrent(s) || s.answer !== a) return;
@@ -613,6 +622,7 @@ const adAnalysis = (() => {
       provider: m.provider,
       name: m.name,
       confirm_cloud: f.has("confirm_cloud"),
+      memory_ids: f.has("use_memories") ? adMemory.ids(focus, m.provider) : [],
       share_terms: f.has("share_terms"),
     };
     const confirmation = form.elements.confirm_cloud;
@@ -626,6 +636,7 @@ const adAnalysis = (() => {
   async function act(k, v) {
     if (page !== "adAnalysis") return;
     const s = current();
+    if (k.startsWith("analysis-memory")) return adMemory.act(s, k, v);
     switch (k) {
       case "analysis-goals":
         return goalsDialog();

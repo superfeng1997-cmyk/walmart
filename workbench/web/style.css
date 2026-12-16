@@ -3632,3 +3632,227 @@ dialog.period-dialog {
     width: 100%;
   }
 }
+
+/* Preferences the seller explicitly chooses to reuse in later analyses. */
+.am-button {
+  border-color: #d6e1fb;
+  color: #2854bc;
+}
+.ac-shortcuts [data-action="analysis-memory-draft"] {
+  color: #2553bd;
+  background: #eff4ff;
+  gap: 5px;
+}
+.am-button svg,
+.am-editor .row > svg {
+  color: #4264dc;
+}
+.am-question {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+.am-question button,
+.ac-name [data-action="analysis-memory-answer"] {
+  color: #516890;
+  font-size: 12px;
+  gap: 4px;
+}
+.am-question button svg,
+.ac-name [data-action="analysis-memory-answer"] svg {
+  width: 13px;
+  height: 13px;
+  color: currentColor;
+}
+.am-manager,
+.am-editor,
+.am-preview,
+.am-plain,
+.am-context {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.am-heading,
+.am-actions,
+.am-form-actions,
+.am-editor-hint,
+.am-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.am-heading,
+.am-editor-hint {
+  justify-content: space-between;
+}
+.am-heading strong {
+  display: block;
+  font-size: 16px;
+}
+.am-manager .am-heading small,
+.am-editor small,
+.am-manager > small {
+  font-size: 12.5px;
+  color: #5d6c88;
+}
+.am-manager > p,
+.am-editor > p {
+  color: #415575;
+  line-height: 1.7;
+}
+.am-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 25px 16px;
+  border-radius: 12px;
+  background: linear-gradient(140deg, #eff4ff, #f8fbff);
+  border: 1px dashed #c0d1f1;
+}
+.am-empty > svg {
+  color: var(--blue);
+}
+.am-empty p {
+  max-width: 28em;
+  color: #506486;
+}
+.am-items {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+}
+.am-card {
+  border: 1px solid #dfe6f3;
+  border-radius: 12px;
+  padding: 14px 16px 10px;
+}
+.am-card p {
+  margin: 10px 0 7px;
+  line-height: 1.75;
+}
+.am-card.am-inactive {
+  background: #f6f8fc;
+  color: #64718b;
+}
+.am-actions {
+  gap: 17px;
+}
+.am-actions .link {
+  min-height: 29px;
+  font-size: 12.5px;
+}
+.am-actions [data-action="analysis-memory-delete"] {
+  color: #b44545;
+  margin-left: auto;
+}
+.am-form-actions {
+  justify-content: flex-end;
+}
+.am-form-actions .primary {
+  width: auto;
+}
+.am-editor-hint {
+  margin-top: -13px;
+}
+#am-text {
+  display: block;
+  border: 1px solid #c9d4eb;
+  border-radius: 10px;
+  font: inherit;
+  color: inherit;
+  line-height: 1.7;
+  padding: 12px;
+  min-height: 100px;
+  width: 100%;
+  resize: vertical;
+}
+.am-editor label.check input,
+.am-preview label.check input {
+  flex: none;
+}
+.am-context,
+.am-preview {
+  border-radius: 10px;
+  padding: 10px 13px;
+  background: #f4f7ff;
+}
+.am-preview {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid #dfe8fa;
+}
+.am-preview summary,
+.am-context summary {
+  color: #2b55bb;
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 13px;
+}
+.am-context summary svg {
+  display: inline;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.am-context {
+  margin: -3px 0 12px;
+}
+.am-plain {
+  padding-left: 22px;
+  margin: 6px 0 0;
+  color: #334a72;
+  font-size: 13px;
+}
+.am-plain li + li {
+  margin-top: 5px;
+}
+#analysis-chat .am-local {
+  display: none;
+}
+#analysis-chat.am-command .am-local {
+  display: block;
+  color: #16735b;
+}
+#analysis-chat.am-command :is(.check, .ac-keys, #ac-notice, .errorbox) {
+  display: none;
+}
+#analysis-chat.am-command .primary {
+  background: #16745f;
+  border-color: #16745f;
+}
+#analysis-chat.am-command .ac-write {
+  border-color: #83bfad;
+}
+@media (max-width: 600px) {
+  .ac-head .am-button,
+  .ac-head [data-action="analysis-text"] {
+    min-height: 34px;
+    font-size: 12px;
+    padding: 0 9px;
+  }
+  .ac-head .row {
+    gap: 8px;
+  }
+  .am-form-actions .primary {
+    min-width: 114px;
+  }
+  .am-card {
+    padding: 12px;
+  }
+  .am-card .pill {
+    white-space: normal;
+  }
+  .am-editor textarea#am-text {
+    font-size: 16px;
+  }
+  .am-manager .am-heading {
+    align-items: start;
+  }
+  .ac-name {
+    gap: 9px;
+  }
+}

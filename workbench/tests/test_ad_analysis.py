@@ -367,3 +367,176 @@ class AdAnalysis(unittest.TestCase):
         connections.set_model(1, self.model)
         self.post("1/ad-analysis", self.request(question="改变模型", conversation=context), 400)
         self.assertEqual(self.generate.call_count, 2)
+
+    def remember(self, text, **options):
+        version = self.report()["adMemory"]["version"]
+        result = self.post(
+            "1/ad-memory", dict(action="add", version=version, rule=dict(text=text, **options))
+        )
+        return result["items"][-1]["id"]
+
+    def test_store_memory_survives_logout_with_no_implicit_chat_capture(self):
+        self.ledger()
+        before = self.report()
+        self.assertEqual(before["adMemory"], dict(version=0, items=[]))
+        rule = "新品前 14 天先观察，归因结束后再考虑否词。"
+        identifier = self.remember(rule)
+        b = self.request(memory_ids=[identifier], question="这个月哪些投放要复核？")
+        first = self.post("1/ad-analysis", b)
+        prompt = self.generate.call_args.args[1]
+        self.assertIn(rule, prompt)
+        self.assertNotIn(identifier, prompt)
+        self.assertNotIn(rule, json.dumps(first, ensure_ascii=False))
+        self.post("1/ad-analysis", dict(b, question="为什么？", conversation=first["conversation"]))
+        self.assertIn(rule, self.generate.call_args.args[1])
+        self.post("logout", {})
+        self.post("1/ad-memory", dict(action="delete", id=identifier, version=1), 401)
+        db.init()
+        self.post("login", dict(name="审核", password=self.password))
+        after = self.report()
+        self.assertEqual(after["adMemory"]["items"][0]["text"], rule)
+        self.assertEqual(self.report(2)["adMemory"], dict(version=0, items=[]))
+        for field in ("log", "adRevision", "adGoals", "total", "terms", "brief"):
+            self.assertEqual(before[field], after[field])
+        self.post("1/ad-analysis", dict(b, days=2, question="再分析一次"))
+        self.assertIn(rule, self.generate.call_args.args[1])
+        self.assertNotIn("这个月哪些投放", self.generate.call_args.args[1])
+        with db.connect() as conn:
+            dumped = "\n".join(conn.iterdump())
+            self.assertNotIn("再分析一次", dumped)
+            self.assertNotIn("这个月哪些投放", dumped)
+            self.assertNotIn(self.key, dumped)
+
+    def test_memory_requires_the_reviewed_shop_scope_and_provider(self):
+        self.ledger()
+        general = self.remember("先总结最重要的三项。")
+        cost = self.remember("控费优先检查流量相关性。", focus="cost")
+        local = self.remember("仅在本机使用的内部偏好。", local_only=True)
+        inactive = self.remember("停用的规则。", enabled=False)
+        foreign = self.post(
+            "2/ad-memory", dict(version=0, action="add", rule=dict(text="独立店铺的偏好。"))
+        )["items"][0]["id"]
+        for ids in ([cost], [local], [foreign], [inactive], [general, general], ["0" * 24]):
+            self.post("1/ad-analysis", self.request(memory_ids=ids), 400)
+        self.post("1/ad-analysis", self.request(memory_ids=[general], confirm_cloud=False), 400)
+        self.post("1/ad-analysis", self.request(memory_ids=["bad"]), 422)
+        self.post("1/ad-analysis", self.request(memory_ids=[general] * 21), 422)
+        self.post("1/ad-analysis", self.request(memories=["自带规则"]), 422)
+        self.generate.assert_not_called()
+        # Explicitly opting out sends no memory even when some rules are enabled.
+        self.post("1/ad-analysis", self.request(memory_ids=[]))
+        self.assertNotIn("先总结", self.generate.call_args.args[1])
+        self.post("1/ad-analysis", self.request(focus="cost", memory_ids=[general, cost]))
+        prompt = self.generate.call_args.args[1]
+        self.assertIn("先总结", prompt)
+        self.assertIn("控费优先", prompt)
+        for phrase in ("内部偏好", "停用的规则", "独立店铺"):
+            self.assertNotIn(phrase, prompt)
+        connections.set_model(1, connections.Model("ollama", "local"))
+        self.post(
+            "1/ad-analysis",
+            self.request(memory_ids=[local], provider="ollama", name="local", confirm_cloud=False),
+        )
+        self.assertIn("内部偏好", self.generate.call_args.args[1])
+        self.assertNotIn("先总结", self.generate.call_args.args[1])
+
+    def test_adding_memory_does_not_change_signed_chat_and_edits_revoke_old_ids(self):
+        self.ledger()
+        original = self.remember("先看点击成本。")
+        b = self.request(memory_ids=[original])
+        first = self.post("1/ad-analysis", b)
+        follow = dict(b, question="继续解释", conversation=first["conversation"])
+        added = self.remember("改用表格展示结果。")
+        self.post("1/ad-analysis", follow)
+        self.assertNotIn("改用表格", self.generate.call_args.args[1])
+        for ids in ([], [added], [original, added]):
+            self.post("1/ad-analysis", dict(follow, memory_ids=ids), 400)
+        self.post("1/ad-memory", dict(version=1, action="delete", id=added), 400)
+        self.post("2/ad-memory", dict(version=0, action="delete", id=added), 400)
+        changed = self.post(
+            "1/ad-memory",
+            dict(version=2, action="edit", id=original, rule=dict(text="先看 ACOS。")),
+        )
+        edited = changed["items"][0]["id"]
+        self.assertNotEqual(original, edited)
+        self.post("1/ad-analysis", follow, 400)
+        self.post("1/ad-analysis", b, 400)
+        self.post("1/ad-analysis", self.request(memory_ids=[edited, added]))
+        self.assertIn("先看 ACOS", self.generate.call_args.args[1])
+        self.assertNotIn("先看点击成本", self.generate.call_args.args[1])
+        off = self.post("1/ad-memory", dict(version=3, action="toggle", id=edited))["items"][0]
+        self.assertFalse(off["enabled"])
+        self.post("1/ad-analysis", self.request(memory_ids=[edited]), 400)
+        on = self.post("1/ad-memory", dict(version=4, action="toggle", id=off["id"]))["items"][0]
+        self.assertTrue(on["enabled"])
+        self.post("1/ad-analysis", self.request(memory_ids=[edited]), 400)
+        self.post("1/ad-memory", dict(version=5, action="delete", id=on["id"]))
+        self.post("1/ad-analysis", self.request(memory_ids=[on["id"]]), 400)
+        self.assertEqual([r["id"] for r in self.report()["adMemory"]["items"]], [added])
+        self.assertEqual(self.generate.call_count, 3)
+
+    def test_memory_validation_and_credentials_rechecked_at_use(self):
+        self.ledger()
+        for text in [
+            "   ",
+            self.key,
+            "记录 [A01] 的 CPC",
+            "［a04］ 是主推款",
+            "AIza\n" + self.key,
+            "API Key: example",
+            "-----BEGIN PRIVATE KEY-----",
+            "a\x00b",
+        ]:
+            self.post("1/ad-memory", dict(version=0, action="add", rule=dict(text=text)), 400)
+        for rule in [
+            dict(text="X" * 301),
+            dict(text="x", focus="fake"),
+            dict(text="ok", enabled=1),
+        ]:
+            self.post("1/ad-memory", dict(version=0, action="add", rule=rule), 422)
+        self.post("1/ad-memory", dict(version=0, action="add"), 400)
+        self.post("1/ad-memory", dict(version=0, action="delete"), 400)
+        future = secrets.token_hex(16)
+        token = self.remember("改为分组\n" + future)
+        self.post(
+            "1/ad-memory", dict(version=1, action="add", rule=dict(text="改为分组 " + future)), 400
+        )
+        connections.set_model(2, connections.Model("openai", "other-model", future))
+        self.post("1/ad-analysis", self.request(memory_ids=[token]), 400)
+        self.generate.assert_not_called()
+        self.post("1/ad-memory", dict(version=1, action="delete", id=token))
+        self.assertEqual(self.report()["adMemory"]["items"], [])
+
+    def test_remembering_the_same_preference_does_not_reset_the_active_chat(self):
+        self.ledger()
+        text = "按影响从高到低列出建议。"
+        identifier = self.remember(text)
+        request = self.request(memory_ids=[identifier])
+        first = self.post("1/ad-analysis", request)
+        prior = self.report()["adMemory"]
+        current = self.post(
+            "1/ad-memory", dict(version=1, action="edit", id=identifier, rule=dict(text=text))
+        )
+        self.assertEqual(current, prior)
+        self.post(
+            "1/ad-analysis", dict(request, conversation=first["conversation"], question="再举例")
+        )
+        self.assertIn(text, self.generate.call_args.args[1])
+
+    def test_memory_limits_do_not_silently_drop_rules(self):
+        for i in range(10):
+            self.remember(str(i) + "文" * 199)
+        self.post("1/ad-memory", dict(version=10, action="add", rule={"text": "略超限制"}), 400)
+        for i in range(10):
+            self.remember(str(i), enabled=False)
+        self.post(
+            "1/ad-memory",
+            dict(version=20, action="add", rule={"text": "第 21 条", "enabled": False}),
+            400,
+        )
+        saved = self.report()["adMemory"]
+        self.assertEqual(len(saved["items"]), 20)
+        self.post(
+            "1/ad-memory", dict(version=20, id=saved["items"][-1]["id"], action="toggle"), 400
+        )
+        self.assertEqual(self.report()["adMemory"], saved)
