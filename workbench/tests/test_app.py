@@ -1,6 +1,7 @@
 import os
 import secrets
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -8,7 +9,8 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from harbor.app import app, pending
+from harbor import db
+from harbor.app import app, digest, pending
 from harbor.db import today
 from harbor.imports import SPECS
 
@@ -49,28 +51,44 @@ class Workspace(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         return r.json()
 
-    def test_isolation_rbac_and_revocation(self):
+    def test_owner_store_isolation(self):
         self.save("products", "A-001,Other,0,PUBLISHED", 2)
+        self.assertEqual(self.report()["products"][0]["title"], "灯")
         self.assertEqual(self.report(2)["products"][0]["title"], "Other")
-        account = dict(name="访客", password=secrets.token_urlsafe(), role="viewer", stores=[1])
-        self.post("users", account)
-        cookie = self.c.cookies.get("harbor_session")
-        self.post("login", dict(name=account["name"], password=account["password"]))
-        viewer = self.c.cookies.get("harbor_session")
-        self.assertEqual(len(self.c.get("/api/session").json()["stores"]), 1)
-        self.assertEqual(self.c.get("/api/2/report").status_code, 403)
-        self.assertEqual(self.c.get("/api/2/daily?source=api").status_code, 403)
-        self.post("1/daily/refresh", {}, 403)
-        self.save("variants", "A-001,L1,Lamps", expect=403)
-        self.post("stores", dict(name="never"), 403)
-        self.save("products", "A-002,book,12.2,PUBLISHED", expect=403)
-        self.report()
+        self.assertEqual(len(self.c.get("/api/session").json()["stores"]), 2)
+        self.assertEqual(self.c.get("/api/999/report").status_code, 403)
+        self.assertEqual(self.c.get("/api/999/daily?source=api").status_code, 403)
+        self.save("products", "A-002,book,12.2,PUBLISHED", sid=999, expect=403)
+
+    def test_legacy_logins_and_inflight_sessions_denied(self):
+        for role, active in [("viewer", 1), ("operator", 1), ("admin", 0)]:
+            with self.subTest(role=role, active=active):
+                cookie = secrets.token_urlsafe()
+                password = secrets.token_urlsafe()
+                with db.connect() as conn:
+                    uid = conn.execute(
+                        "INSERT INTO users(name,password,role,active) VALUES(?,?,?,?)",
+                        (role, db.password_hash(password), role, active),
+                    ).lastrowid
+                    conn.execute(
+                        "INSERT INTO sessions VALUES(?,?,?)",
+                        (digest(cookie), uid, int(time.time()) + 3600),
+                    )
+                self.c.cookies.clear()
+                self.c.cookies.set("harbor_session", cookie)
+                self.assertEqual(self.c.get("/api/session").json(), {"setup": False})
+                self.assertEqual(self.c.get("/api/1/report").status_code, 401)
+                self.assertEqual(self.c.get("/api/1/daily").status_code, 401)
+                self.save("products", "A-002,book,12.2,PUBLISHED", expect=401)
+                self.post("1/daily/refresh", {}, 401)
+                self.post("1/connections/advertising", {"action": "check"}, 401)
+                self.post("1/ask", {"question": "测试", "days": 2, "end": day()}, 401)
+                self.post("stores", dict(name="never"), 401)
+                self.post("login", dict(name=role, password=password), 400)
         self.c.cookies.clear()
-        self.c.cookies.set("harbor_session", cookie)
-        self.post("users", dict(account, id=2, password="", active=False))
-        self.c.cookies.clear()
-        self.c.cookies.set("harbor_session", viewer)
-        self.assertEqual(self.c.get("/api/1/report").status_code, 401)
+        self.post("login", self.admin)
+        self.assertEqual(len(self.report()["products"]), 1)
+        self.assertEqual(len(self.c.get("/api/session").json()["stores"]), 2)
 
     def test_origin_password_setup_and_logout(self):
         self.assertEqual(
@@ -212,13 +230,24 @@ class Workspace(unittest.TestCase):
         p = self.report()["products"][0]
         self.assertEqual((p["buy"], p["risk"]), (140, "empty"))
 
-    def test_tasks_scoped(self):
-        b = dict(owner=1, due=day(), subject="Follow up", state="open", sku="A-001")
-        self.post("1/tasks", b)
-        self.post("2/tasks", dict(b, id=1, sku=""), 400)
-        self.post("1/tasks", dict(b, id=1, state="done"))
-        self.assertEqual(self.report()["tasks"][0]["state"], "done")
-        self.assertFalse(self.report(2)["tasks"])
+    def test_retired_routes_and_fresh_schema(self):
+        for path in ("users", "1/tasks"):
+            self.assertEqual(self.c.get("/api/" + path).status_code, 404)
+            self.post(path, {}, 404)
+        self.assertTrue({"members", "tasks"}.isdisjoint(self.report()))
+        with db.connect() as conn:
+            self.assertEqual(
+                conn.execute(
+                    "SELECT name FROM sqlite_master WHERE name IN ('access', 'tasks')"
+                ).fetchall(),
+                [],
+            )
+            for action in ["任务 · 检查", "维护成员权限 · 历史用户", "更新备货参数"]:
+                db.audit(conn, 1, "店长", action)
+        actions = [item["action"] for item in self.report()["log"]]
+        self.assertIn("更新备货参数", actions)
+        self.assertNotIn("任务 · 检查", actions)
+        self.assertNotIn("维护成员权限 · 历史用户", actions)
 
     def test_no_ai_by_default(self):
         self.post("1/ask", dict(end=day(), days=7, question="test"), 400)

@@ -1,4 +1,4 @@
-"""Private layouts per member and shop. Manual values belong to one exact report period."""
+"""Personal brief layouts per shop. Manual values belong to one exact report period."""
 
 import json
 import re
@@ -37,7 +37,6 @@ METRICS = BASE | {
     "available",
     "stockout",
     "buy",
-    "overdue",
     "losses",
     "unpublished",
 }
@@ -85,6 +84,10 @@ def read(db, sid, uid, start, end):
         (sid, uid, start, end),
     ).fetchone()
     layout = json.loads(settings["layout"])
+    # Older layouts may select the retired task counter. Leave the stored layout intact.
+    layout["metrics"] = [key for key in layout["metrics"] if key in METRICS]
+    if not any(layout.get(key) for key in ("metrics", "sections", "custom", "ad_reports")):
+        return {"layout": None, "version": settings["version"], "entries": {}}
     allowed = {f["id"] for f in layout["custom"] if f["op"] in {"number", "note"}}
     values = json.loads(row["entries"]) if row else {}
     return dict(

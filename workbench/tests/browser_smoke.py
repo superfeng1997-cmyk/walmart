@@ -152,7 +152,8 @@ def screen(page, url, offline=False, shots=None):
 
     if not offline:
         enter("name", "店长")
-        enter("password", secrets.token_urlsafe(24))
+        owner_password = secrets.token_urlsafe(24)
+        enter("password", owner_password)
         page.locator("#setup button").click()
     expect(page.locator(".kpi")).to_have_count(4)
     for width in (390, 1440):
@@ -166,9 +167,7 @@ def screen(page, url, offline=False, shots=None):
             "orders",
             "target",
             "ads",
-            "task",
             "ai",
-            "users",
             "connections",
             "data",
             "home",
@@ -176,8 +175,14 @@ def screen(page, url, offline=False, shots=None):
             if width < 1000:
                 click("menu")
             nav(k)
-            if k == "users":
-                page.wait_for_selector("#accounts table")
+            expect(page.locator("aside .nav")).to_have_count(10)
+            expect(
+                page.locator(
+                    "aside [data-v=users],aside [data-v=task],.notify,"
+                    "[data-action=follow],[data-action=newtask],[data-action=newuser]"
+                )
+            ).to_have_count(0)
+            assert page.evaluate('!("tasks" in R) && !("members" in R)')
             if k == "connections":
                 expect(page.locator("#connect-marketplace input").first).to_be_disabled()
                 if offline:
@@ -237,6 +242,7 @@ def screen(page, url, offline=False, shots=None):
     page.locator("#lookup").fill("HB-LA-1001")
     page.locator("#results button").first.click()
     expect(page.locator("dialog")).to_contain_text("HB-LA-1001")
+    expect(page.locator("[data-action=follow]")).to_have_count(0)
     if not offline:
         page.wait_for_selector("#history table")
     page.keyboard.press("Escape")
@@ -314,38 +320,25 @@ def screen(page, url, offline=False, shots=None):
     enter("selling", "20")
     expect(page.locator("#math")).to_contain_text("即使不投广告")
     page.locator("dialog [data-action=detail]").click()
-    click("follow")
-    enter("subject", "联系供应商")
-    submit()
-    expect(page.locator("dialog")).not_to_be_visible()
-    page.wait_for_selector("#app:not(.loading)")
-    nav("task")
-    expect(page.locator("#grid")).to_contain_text("联系供应商")
-    click("task")
-    page.locator("[name=state]").select_option("done")
-    submit()
-    expect(page.locator("#grid")).to_contain_text("已完成")
-    nav("users")
-    click("newuser")
-    enter("name", "只读测试")
-    pwd = secrets.token_urlsafe(16)
-    enter("password", pwd)
-    page.locator("[name=role]").select_option("viewer")
-    submit()
-    expect(page.locator("#accounts")).to_contain_text("只读测试")
+    expect(page.locator("dialog")).to_contain_text("Metal chair")
+    expect(page.locator("[data-action=follow]")).to_have_count(0)
+    page.keyboard.press("Escape")
     click("profile")
+    expect(page.locator("dialog")).to_contain_text("本机账号")
+    expect(page.locator("[data-action=password]")).to_be_visible()
     click("logout")
-    enter("name", "只读测试")
-    enter("password", pwd)
+    enter("name", "店长")
+    enter("password", owner_password)
     page.locator("#login button").click()
     expect(page.locator(".kpi")).to_have_count(4)
-    expect(page.locator("#stores option")).to_have_count(1)
+    expect(page.locator("#stores option:not([value=new])")).to_have_count(2)
+    page.locator("#stores").select_option("2")
     expect(page.locator(".switch strong")).to_have_text("待验证店铺")
     nav("data")
-    expect(page.locator("#import")).to_have_count(0)
-    expect(page.locator("[data-v=connections]")).to_have_count(0)
+    expect(page.locator("#import")).to_be_visible()
+    expect(page.locator("aside [data-v=connections]")).to_be_visible()
     assert not errors, errors
-    print("9 CSV datasets, profit and settlement, tasks and restricted sign-in passed")
+    print("9 CSV datasets, profit and settlement, owner sign-in and store switching passed")
 
 
 def main(args):

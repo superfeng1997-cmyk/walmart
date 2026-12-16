@@ -30,13 +30,12 @@ const briefing = (() => {
     buy: "建议补货件数",
     losses: "预估亏损 SKU",
     unpublished: "待查发布状态",
-    overdue: "当前逾期任务",
   };
   const groups = [
     ["销售", "sales orders units cancelled average daily perUnit"],
     ["成本与利润", "goods fees refunds pre profit margin net settled"],
     ["广告", "spend clicks attributed acos tacos roas cpc"],
-    ["商品与跟进", "available stockout buy losses unpublished overdue"],
+    ["商品与库存", "available stockout buy losses unpublished"],
   ];
   const sections = {
     urgent: "可售库存风险",
@@ -108,8 +107,6 @@ const briefing = (() => {
           : R.products.filter((p) => (prior ? p.before : p.stats).profit < 0).length;
     }
     if (prior || !R.products.length) return null;
-    if (key === "overdue")
-      return R.tasks.filter((t) => t.due < session.today && t.state !== "done").length;
     if (key === "unpublished") return R.products.filter(unpublished).length;
     if (R.products.some((p) => p.stock == null)) return null;
     if (key === "stockout") return R.products.filter((p) => !p.stock).length;
@@ -172,7 +169,7 @@ const briefing = (() => {
         result: metricValue(k),
         prev: metricValue(k, true),
         unit: typeOf(k),
-        expression: ["available", "stockout", "buy", "unpublished", "overdue"].includes(k)
+        expression: ["available", "stockout", "buy", "unpublished"].includes(k)
           ? "当前快照"
           : "报表周期",
         key: k,
@@ -349,7 +346,7 @@ const briefing = (() => {
           (row.result == null ? (item.op === "number" ? "　尚未填写" : "　数据不全或分母为零") : "");
   }
   async function save(next, values) {
-    if (!canWrite()) throw Error("只读账号无法保存。");
+    if (!canWrite()) throw Error("当前会话无法保存，请重新登录。");
     if (!next.metrics.length && !next.custom.length && !next.sections.length && !next.ad_reports?.length)
       throw Error("请至少保留一项。");
     if (offline) {

@@ -5,7 +5,9 @@ walmart工作
 
 [本地启动与使用说明](workbench/README.md) · [连接 Walmart 与 AI 模型](workbench/docs/connections.md) · [产品方案](workbench/docs/plan.md) · [报表指南](workbench/docs/data.md)
 
-**1.4**　[9 份 CSV 模板](workbench/templates)均含一行填写示例。在「数据中心」可以逐份下载或一次打包。支持按店铺自定义运营简报，在「API 与 AI」单独设置 Walmart Connect 广告 API。[美国站下载清单](workbench/docs/reports.csv) · [报表导入与核对](workbench/docs/reports.md)
+**1.5 · 个人多店铺版**　一个本机管理员账号可以切换多家店铺，分别管理商品、成本、库存和简报。升级时请先[备份原数据库](workbench/README.md#数据保存与恢复)，继续用原管理员账号登录。
+
+[9 份 CSV 模板](workbench/templates)均含一行填写示例。在「数据中心」可以逐份下载或一次打包。支持按店铺自定义运营简报，在「API 与 AI」单独设置 Walmart Connect 广告 API。[美国站下载清单](workbench/docs/reports.csv) · [报表导入与核对](workbench/docs/reports.md)
 
 下载并解压后，进入 `workbench` 目录。可先用浏览器打开 `demo.html` 查看模拟数据。
 

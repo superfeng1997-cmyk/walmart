@@ -116,7 +116,7 @@ def digest(token):
 def signed_in(db, req):
     return db.execute(
         """SELECT u.id,u.name,u.role FROM users u JOIN sessions s ON s.user=u.id
-                       WHERE hash=? AND expires>? AND active=1""",
+                       WHERE hash=? AND expires>? AND u.active=1 AND u.role='admin'""",
         (digest(req.cookies.get(COOKIE, "")), time.time()),
     ).fetchone()
 
@@ -128,29 +128,14 @@ def current(req: Request, db=DB):
     return dict(u)
 
 
-USER = Depends(current)
+# Only the original local administrator can authenticate. Legacy accounts are retained on disk.
+ADMIN = Depends(current)
 
 
-def admin(u=USER):
-    if u["role"] != "admin":
-        raise HTTPException(403, "仅管理员可操作")
-    return u
-
-
-ADMIN = Depends(admin)
-
-
-def check(db, u, sid, write=False):
+def get_store(db, sid):
     s = db.execute("SELECT * FROM stores WHERE id=?", (sid,)).fetchone()
-    if not s or (
-        u["role"] != "admin"
-        and not db.execute(
-            "SELECT 1 FROM access WHERE user=? AND store=?", (u["id"], sid)
-        ).fetchone()
-    ):
+    if not s:
         raise HTTPException(403, "没有此店铺的权限")
-    if write and u["role"] == "viewer":
-        raise HTTPException(403, "只读账号无法修改")
     return dict(s)
 
 
@@ -198,7 +183,7 @@ def setup(b: Setup, db=DB):
         (name, password(b.password)),
     ).lastrowid
     if b.demo:
-        create_demo(db, uid)
+        create_demo(db)
     else:
         sid = db.execute("INSERT INTO stores(name) VALUES(?)", (clean(b.store, 48),)).lastrowid
         audit(db, sid, name, "创建店铺")
@@ -217,7 +202,7 @@ def login(b: Login, req: Request, db=DB):
             raise HTTPException(429, "登录尝试过多，请稍后再试")
         recent.append(now)
     user = db.execute(
-        "SELECT * FROM users WHERE name=? AND active=1", (clean(b.name, 36),)
+        "SELECT * FROM users WHERE name=? AND active=1 AND role='admin'", (clean(b.name, 36),)
     ).fetchone()
     if not user or not storage.verify(b.password, user["password"]):
         raise Invalid("账号或密码错误")
@@ -240,12 +225,7 @@ def session(req: Request, db=DB):
     u = signed_in(db, req)
     if not u:
         return {"setup": not bool(db.execute("SELECT 1 FROM users").fetchone())}
-    stores = rows(
-        db,
-        "SELECT * FROM stores WHERE ?='admin' OR id IN (SELECT store FROM access WHERE user=?) ORDER BY id",
-        u["role"],
-        u["id"],
-    )
+    stores = rows(db, "SELECT * FROM stores ORDER BY id")
     for s in stores:
         s.update(connection_status(s, u))
     return dict(
@@ -281,7 +261,7 @@ class Plan(Body):
 
 @app.post("/api/{sid}/plan")
 def plan(sid: int, b: Plan, db=DB, u=ADMIN):
-    check(db, u, sid)
+    get_store(db, sid)
     db.execute(
         "UPDATE stores SET lead=?,safety=?,cycle=? WHERE id=?",
         (b.lead, b.safety, b.cycle, sid),
@@ -296,122 +276,19 @@ def plan(sid: int, b: Plan, db=DB, u=ADMIN):
     return {"ok": True}
 
 
-def members(db, sid):
-    return rows(
-        db,
-        """SELECT id,name,role FROM users WHERE active=1 AND
-           (role='admin' OR id IN (SELECT user FROM access WHERE store=?)) ORDER BY id""",
-        sid,
-    )
-
-
-@app.get("/api/users")
-def all_users(db=DB, u=ADMIN):
-    result = rows(db, "SELECT id,name,role,active FROM users ORDER BY id")
-    for a in result:
-        a["stores"] = [
-            r[0] for r in db.execute("SELECT store FROM access WHERE user=?", (a["id"],))
-        ]
-    return result
-
-
-class Account(Login):
-    id: int = 0
-    role: str
-    active: bool = True
-    stores: list[int]
-
-
-@app.post("/api/users")
-def save_user(b: Account, db=DB, u=ADMIN):
-    if b.role not in ["operator", "viewer"] or not b.stores:
-        raise Invalid("请选择权限和至少一个店铺")
-    name = clean(b.name, 36)
-    stores = set(b.stores)
-    affected = stores.copy()
-    if b.id:
-        uid = b.id
-        if not db.execute("SELECT 1 FROM users WHERE id=? AND role!='admin'", (uid,)).fetchone():
-            raise Invalid("不能修改该账号")
-        affected.update(x[0] for x in db.execute("SELECT store FROM access WHERE user=?", (uid,)))
-        db.execute(
-            "UPDATE users SET name=?,role=?,active=? WHERE id=?",
-            (name, b.role, b.active, uid),
-        )
-        if b.password:
-            db.execute("UPDATE users SET password=? WHERE id=?", (password(b.password), uid))
-        db.execute("DELETE FROM sessions WHERE user=?", (uid,))
-        db.execute("DELETE FROM access WHERE user=?", (uid,))
-    else:
-        uid = db.execute(
-            "INSERT INTO users(name,password,role,active) VALUES(?,?,?,?)",
-            (name, password(b.password), b.role, b.active),
-        ).lastrowid
-    db.executemany("INSERT INTO access VALUES(?,?)", [(uid, s) for s in stores])
-    for s in affected:
-        audit(db, s, u["name"], f"维护成员权限 · {name}")
-    db.commit()
-    return {"ok": True}
-
-
 class Change(Body):
     old: str = Field(max_length=256)
     new: str = Field(max_length=256)
 
 
 @app.post("/api/password")
-def change(b: Change, db=DB, u=USER):
+def change(b: Change, db=DB, u=ADMIN):
     stored = db.execute("SELECT password FROM users WHERE id=?", (u["id"],)).fetchone()[0]
     if not storage.verify(b.old, stored):
         raise Invalid("原密码错误")
     db.execute("UPDATE users SET password=? WHERE id=?", (password(b.new), u["id"]))
     db.execute("DELETE FROM sessions WHERE user=?", (u["id"],))
     return issue(db, u["id"])
-
-
-class Task(Body):
-    id: int = 0
-    subject: str
-    sku: str = ""
-    owner: int
-    due: str
-    state: str
-
-
-@app.post("/api/{sid}/tasks")
-def task(sid: int, b: Task, db=DB, u=USER):
-    check(db, u, sid, True)
-    if b.state not in ("open", "doing", "done") or b.owner not in [
-        r["id"] for r in members(db, sid) if r["role"] != "viewer"
-    ]:
-        raise Invalid("请选择有效负责人和任务状态")
-    if (
-        b.sku
-        and not db.execute(
-            "SELECT 1 FROM products WHERE store=? AND sku=?", (sid, b.sku)
-        ).fetchone()
-    ):
-        raise Invalid("该店铺不存在此 SKU")
-    vals = (clean(b.subject), b.sku, b.owner, iso(b.due, True), b.state, stamp(), sid)
-    if b.id:
-        if not db.execute(
-            "UPDATE tasks SET subject=?,sku=?,owner=?,due=?,state=?,updated=? WHERE store=? AND id=?",
-            (*vals, b.id),
-        ).rowcount:
-            raise Invalid("任务不存在")
-    else:
-        db.execute(
-            "INSERT INTO tasks(subject,sku,owner,due,state,updated,store) VALUES(?,?,?,?,?,?,?)",
-            vals,
-        )
-    audit(
-        db,
-        sid,
-        u["name"],
-        f"任务 · {b.subject} · " + {"open": "待办", "doing": "跟进中", "done": "完成"}[b.state],
-    )
-    db.commit()
-    return {"ok": True}
 
 
 def span(end, days):
@@ -424,9 +301,9 @@ def span(end, days):
 
 
 @app.get("/api/{sid}/report")
-def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=USER):
+def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=ADMIN):
     db.execute("BEGIN")
-    s = check(db, u, sid)
+    s = get_store(db, sid)
     data = report(db, s, span(end, days), days, sku)
     if not sku:
         data["matrix"] = daily_sales(db, s)
@@ -434,15 +311,11 @@ def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=
             brief=briefing.read(db, sid, u["id"], data["start"], data["end"]),
             adViews=reports.views(db, sid, data["start"], data["end"]),
             adPeriods=ad_periods.summaries(db, sid),
-            members=members(db, sid),
-            tasks=rows(
-                db,
-                "SELECT * FROM tasks WHERE store=? ORDER BY state='done', due,id DESC",
-                sid,
-            ),
             log=rows(
                 db,
-                "SELECT actor,action,at FROM log WHERE store=? ORDER BY id DESC LIMIT 80",
+                """SELECT actor,action,at FROM log WHERE store=?
+                AND action NOT LIKE '任务 · %' AND action NOT LIKE '维护成员权限 · %'
+                ORDER BY id DESC LIMIT 80""",
                 sid,
             ),
         )
@@ -450,15 +323,15 @@ def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=
 
 
 @app.get("/api/{sid}/ad-periods/{report_id}")
-def ad_period(sid: int, report_id: int, db=DB, u=USER):
+def ad_period(sid: int, report_id: int, db=DB, u=ADMIN):
     db.execute("BEGIN")
-    check(db, u, sid)
+    get_store(db, sid)
     return ad_periods.read(db, sid, report_id)
 
 
 @app.post("/api/{sid}/brief")
-def update_brief(sid: int, b: briefing.Update, db=DB, u=USER):
-    check(db, u, sid, True)
+def update_brief(sid: int, b: briefing.Update, db=DB, u=ADMIN):
+    get_store(db, sid)
     stop = span(b.end, b.days)
     start = stop - timedelta(days=b.days - 1)
     return briefing.save(db, sid, u["id"], start.isoformat(), stop.isoformat(), b)
@@ -517,12 +390,10 @@ def revision(db, sid):
 
 
 @app.post("/api/{sid}/preview")
-def preview(sid: int, b: Batch, db=DB, u=USER):
-    s = check(db, u, sid, True)
+def preview(sid: int, b: Batch, db=DB, u=ADMIN):
+    s = get_store(db, sid)
     meta = None
     source = b.source
-    if u["role"] != "admin" and (b.kind in ("costs", "payouts") or b.source == "api"):
-        raise HTTPException(403, "此操作仅限管理员")
     if b.source == "api":
         if s["demo"]:
             raise Invalid("请新建空白店铺连接 API")
@@ -572,9 +443,9 @@ class Confirm(Body):
 
 
 @app.post("/api/{sid}/commit")
-def commit(sid: int, b: Confirm, db=DB, u=USER):
+def commit(sid: int, b: Confirm, db=DB, u=ADMIN):
     db.execute("BEGIN IMMEDIATE")
-    check(db, u, sid, True)
+    get_store(db, sid)
     with gate:
         pack = pending.get(b.token)
         if not pack or pack[1:3] != (u["id"], sid) or pack[0] <= time.monotonic():
@@ -583,8 +454,6 @@ def commit(sid: int, b: Confirm, db=DB, u=USER):
     _, _, _, kind, source, data, rev, meta = pack
     if revision(db, sid) != rev:
         raise Invalid("预览后店铺数据已变动，请重新预览")
-    if u["role"] != "admin" and (kind in ("costs", "payouts") or source == "api"):
-        raise HTTPException(403, "权限已变更")
     report_id = load_rows(db, sid, kind, data, source, meta)
     label = meta["title"] if meta else SPECS[kind][0]
     if meta and meta["window"]:
@@ -609,8 +478,8 @@ class Coverage(Body):
 
 
 @app.post("/api/{sid}/coverage")
-def coverage(sid: int, b: Coverage, db=DB, u=USER):
-    check(db, u, sid, True)
+def coverage(sid: int, b: Coverage, db=DB, u=ADMIN):
+    get_store(db, sid)
     a = date.fromisoformat(iso(b.start))
     z = date.fromisoformat(iso(b.end))
     if not 0 <= (z - a).days <= 365:
@@ -662,7 +531,7 @@ class MarketChange(Body):
 
 @app.post("/api/{sid}/connections/marketplace")
 def manage_marketplace(sid: int, b: MarketChange, db=DB, u=ADMIN):
-    store = check(db, u, sid, True)
+    store = get_store(db, sid)
     if store["demo"]:
         raise Invalid("请先新建非模拟店铺，再连接 Marketplace。")
     with exclusive(refresh_locks[sid]):
@@ -694,7 +563,7 @@ class AdvertisingChange(Body):
 
 @app.post("/api/{sid}/connections/advertising")
 def manage_advertising(sid: int, b: AdvertisingChange, db=DB, u=ADMIN):
-    store = check(db, u, sid, True)
+    store = get_store(db, sid)
     if store["demo"]:
         raise Invalid("请先新建真实店铺，再连接 Walmart Connect。")
     with exclusive(advertising_locks[sid]):
@@ -732,7 +601,7 @@ class ModelChange(Body):
 
 @app.post("/api/{sid}/connections/model")
 def manage_model(sid: int, b: ModelChange, db=DB, u=ADMIN):
-    store = check(db, u, sid, True)
+    store = get_store(db, sid)
     with exclusive(model_locks[sid]):
         if b.action == "disconnect":
             connections.set_model(sid, None)
@@ -763,7 +632,7 @@ class ListModels(Body):
 
 @app.post("/api/{sid}/connections/models")
 def available_models(sid: int, b: ListModels, db=DB, u=ADMIN):
-    check(db, u, sid, True)
+    get_store(db, sid)
     key = b.api_key.get_secret_value()
     if b.provider != "ollama" and not key:
         active = connections.model(sid)
@@ -780,7 +649,7 @@ class DownloadModel(Body):
 
 @app.post("/api/{sid}/connections/download")
 def download_model(sid: int, b: DownloadModel, db=DB, u=ADMIN):
-    check(db, u, sid, True)
+    get_store(db, sid)
     if not b.confirm_download or b.name not in models.DOWNLOADS:
         raise Invalid("请选择可用模型并确认下载。")
     return StreamingResponse(models.download(b.name), media_type="application/x-ndjson")
@@ -797,17 +666,14 @@ class Ask(Body):
 
 
 @app.post("/api/{sid}/ask")
-def ask(sid: int, b: Ask, db=DB, u=USER):
-    s = check(db, u, sid)
+def ask(sid: int, b: Ask, db=DB, u=ADMIN):
+    s = get_store(db, sid)
     with exclusive(model_locks[sid]):
         model = connections.model(sid)
         if not model:
             raise Invalid("请先在「API 与 AI 设置」启用模型。")
-        if model.provider != "ollama":
-            if u["role"] != "admin":
-                raise HTTPException(403, "仅管理员可以调用云端模型。")
-            if not b.confirm_cloud:
-                raise Invalid("发送前请确认本次提问的云端数据范围。")
+        if model.provider != "ollama" and not b.confirm_cloud:
+            raise Invalid("发送前请确认本次提问的云端数据范围。")
         expected = b.name or (model.name if b.provider == "ollama" else "")
         if (b.provider, expected) != (model.provider, model.name):
             raise Invalid("模型设置已变更，请先刷新页面。")
@@ -826,9 +692,9 @@ app.mount("/web", StaticFiles(directory=WEB), name="web")
 
 
 @app.get("/api/{sid}/daily")
-def read_daily(sid: int, source: str = "local", db=DB, u=USER):
+def read_daily(sid: int, source: str = "local", db=DB, u=ADMIN):
     db.execute("BEGIN")
-    return daily_sales(db, check(db, u, sid), source)
+    return daily_sales(db, get_store(db, sid), source)
 
 
 class Refresh(Body):
@@ -837,7 +703,7 @@ class Refresh(Body):
 
 @app.post("/api/{sid}/daily/refresh")
 def refresh_daily(sid: int, b: Refresh, db=DB, u=ADMIN):
-    store = check(db, u, sid, True)
+    store = get_store(db, sid)
     if store["demo"] or not ready(sid):
         raise Invalid("请先为非模拟店铺配置 Marketplace 凭据")
     with exclusive(refresh_locks[sid]):

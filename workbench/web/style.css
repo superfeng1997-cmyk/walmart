@@ -325,17 +325,6 @@ aside .logo {
   color: white;
   box-shadow: 0 3px 8px #0208180c;
 }
-.nav b {
-  margin-left: auto;
-  font-size: 11px;
-  color: white;
-  background: #324467;
-  padding: 1px 7px;
-  border-radius: 7px;
-}
-.active b {
-  background: #ffffff38;
-}
 .railbottom {
   margin-top: auto;
   padding-top: 28px;
@@ -349,8 +338,7 @@ aside .logo {
   color: #b9c8e1;
   font-size: 13px;
 }
-.local i,
-.notify i {
+.local i {
   display: block;
   width: 7px;
   height: 7px;
@@ -419,19 +407,6 @@ aside .logo {
   border-radius: 5px;
   font-family: inherit;
   font-size: 11px;
-}
-.notify {
-  position: relative;
-}
-.notify i {
-  position: absolute;
-  top: 4px;
-  right: 5px;
-  background: #f35955;
-  border: 1px solid white;
-  width: 9px;
-  height: 9px;
-  pointer-events: none;
 }
 .profile {
   border-left: 1px solid var(--border);
@@ -784,10 +759,6 @@ tr:last-child td {
 }
 tbody tr:hover {
   background: #fafbff;
-}
-.multiline {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .product {
   gap: 12px;
@@ -1365,9 +1336,6 @@ form .primary {
     order: 3;
     flex-basis: 100%;
   }
-  .advice button:last-child {
-    margin-left: auto;
-  }
   .advice .link {
     min-height: 34px;
   }
@@ -1497,9 +1465,6 @@ form .primary {
   }
 }
 @media (max-width: 370px) {
-  .top .notify {
-    display: none;
-  }
   .kpi {
     padding: 10px;
   }

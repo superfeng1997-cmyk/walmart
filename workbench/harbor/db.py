@@ -83,8 +83,6 @@ def init():
         CREATE TABLE IF NOT EXISTS stores(
           id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, demo INTEGER NOT NULL DEFAULT 0,
           lead INTEGER DEFAULT 45, safety INTEGER DEFAULT 10, cycle INTEGER DEFAULT 15);
-        CREATE TABLE IF NOT EXISTS access(
-          user INTEGER REFERENCES users, store INTEGER REFERENCES stores, PRIMARY KEY(user,store));
         CREATE TABLE IF NOT EXISTS products(
           store INTEGER REFERENCES stores, sku TEXT, title TEXT NOT NULL, price INTEGER,
           stock INTEGER, inbound INTEGER DEFAULT 0, eta TEXT, asof TEXT,
@@ -144,9 +142,6 @@ def init():
         CREATE TABLE IF NOT EXISTS rivals(
           store INTEGER, day TEXT, sku TEXT, rival TEXT, price INTEGER,
           PRIMARY KEY(store,day,sku,rival), FOREIGN KEY(store,sku) REFERENCES products);
-        CREATE TABLE IF NOT EXISTS tasks(
-          id INTEGER PRIMARY KEY, store INTEGER REFERENCES stores, sku TEXT, subject TEXT,
-          owner INTEGER REFERENCES users, due TEXT, state TEXT, updated TEXT);
         CREATE TABLE IF NOT EXISTS log(
           id INTEGER PRIMARY KEY, store INTEGER REFERENCES stores,
           actor TEXT, action TEXT, at TEXT);

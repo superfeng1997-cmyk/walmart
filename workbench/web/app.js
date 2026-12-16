@@ -24,7 +24,6 @@ const dateOff = (day, n) => new Date(Date.parse(day) + 86400000 * n).toISOString
 const dateText = (d) => d?.slice(5).replace("-", "/");
 const localTime = (d) =>
   new Date(d).toLocaleString("zh-CN", { timeZone: "America/Chicago", hour12: false });
-const role = { admin: "管理员", operator: "运营", viewer: "只读" };
 const risks = {
   empty: ["缺货", "red"],
   urgent: ["断货风险", "red"],
@@ -34,7 +33,6 @@ const risks = {
   unknown: ["缺少库存", "grey"],
   excess: ["积压", "purple"],
 };
-const taskNames = { open: "待处理", doing: "跟进中", done: "已完成" };
 const sections = [
   [
     "经营分析",
@@ -46,13 +44,7 @@ const sections = [
       ["orders", "订单与退货"],
       ["ads", "广告表现"],
       ["target", "竞品与 Listing"],
-    ],
-  ],
-  [
-    "运营协作",
-    [
       ["ai", "运营简报"],
-      ["task", "团队任务"],
     ],
   ],
   [
@@ -60,7 +52,6 @@ const sections = [
     [
       ["connections", "API 与 AI 设置"],
       ["data", "数据中心"],
-      ["users", "团队权限"],
     ],
   ],
 ];
@@ -87,7 +78,7 @@ let list = [],
   preview = null,
   modelAnswer = "";
 const isAdmin = () => session.user.role === "admin",
-  canWrite = () => session.user.role !== "viewer";
+  canWrite = isAdmin;
 const pill = (text, color = "grey") => `<span class="pill ${color}">${esc(text)}</span>`;
 const btn = (action, label, ic = "", cl = "", v = "") =>
   `<button type="button" class="${cl}" data-action="${action}" data-v="${esc(v)}">${ic ? icon(ic, 16) : ""}${esc(label)}</button>`;
@@ -211,7 +202,7 @@ async function boot(sid) {
   store = session.stores.find((s) => s.id === sid) || session.stores[0];
   end = end || dateOff(session.today, -1);
   if (!store) {
-    root.innerHTML = noData("没有获授权的店铺，请联系管理员") + btn("logout", "退出");
+    root.innerHTML = noData("暂无可用店铺，请检查本机数据目录") + btn("logout", "退出");
     return;
   }
   await load();
@@ -248,15 +239,14 @@ async function load(range) {
 function paint() {
   root.classList.remove("menu");
   if (!R) return;
-  const active = R.tasks.filter((t) => t.state !== "done").length;
   const rail = sections
     .map(
       ([title, items]) =>
         `<div class="group">${title}</div>${items
-          .filter(([k]) => !["users", "connections"].includes(k) || isAdmin())
+          .filter(([k]) => k !== "connections" || isAdmin())
           .map(
             ([k, t]) =>
-              `<button data-action="nav" data-v="${k}" class="nav ${page === k ? "active" : ""}">${icon(k)}${t}${k === "task" && active ? `<b>${active}</b>` : ""}</button>`,
+              `<button data-action="nav" data-v="${k}" class="nav ${page === k ? "active" : ""}">${icon(k)}${t}</button>`,
           )
           .join("")}`,
     )
@@ -272,23 +262,18 @@ function paint() {
  ${store.demo ? pill("模拟数据", "orange") : pill("美国站", "blue")}
  <div class="fill"></div><button class="search" data-action="search">${icon("search", 17)}<span>搜索商品 / SKU</span><kbd>/</kbd></button>
  ${isAdmin() ? `<button type="button" data-action="nav" data-v="connections" class="settings-link" aria-label="API 与 AI 设置" title="API 与 AI 设置">${icon("connections", 18)}<span>API 与 AI</span></button>` : ""}
- <div class="notify">${bare("nav", "团队任务", "bell", "task")}${active ? "<i></i>" : ""}</div>
- <button class="profile" data-action="profile"><b>${esc([...session.user.name][0].toUpperCase())}</b><span>${esc(session.user.name)}<small>${role[session.user.role]}</small></span>${icon("down", 14)}</button>
+ <button class="profile" data-action="profile"><b>${esc([...session.user.name][0].toUpperCase())}</b><span>${esc(session.user.name)}<small>${offline ? "离线演示" : "本机账号"}</small></span>${icon("down", 14)}</button>
  </div><div class="content"><div class="heading"><h1>${titles[page]}</h1>
- <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${adPeriods.active() ? pill(adPeriods.range(adPeriods.active()), "blue") : !["home", "daily", "data", "task", "users", "connections"].includes(page) ? reportPeriod.button() : ""}
+ <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${adPeriods.active() ? pill(adPeriods.range(adPeriods.active()), "blue") : !["home", "daily", "data", "connections"].includes(page) ? reportPeriod.button() : ""}
  ${["cube", "stock", "orders", "ads", "target"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
- ${page === "task" && canWrite() ? btn("newtask", "新建任务", "plus", "primary") : ""}
  ${page === "data" ? btn("templates-all", "全部模板 ZIP", "download") + btn("report-catalog", "报表下载清单", "data") : ""}
  ${page === "ai" ? briefing.actions() : ""}
  ${page === "connections" && isAdmin() ? btn("connect-guide", "接入指南", "info") : ""}
  ${(page === "data" || (page === "connections" && !offline)) && isAdmin() ? btn("newstore", "新增店铺", "plus", "primary") : ""}
- ${page === "users" ? btn("newuser", "新增成员", "plus", "primary") : ""}</div></div>
+</div></div>
  <div id="view"></div></div></main>`;
   const v = $("#view");
-  if (
-    !R.products.length &&
-    !["daily", "task", "users", "data", "connections", "ads", "ai"].includes(page)
-  ) {
+  if (!R.products.length && !["daily", "data", "connections", "ads", "ai"].includes(page)) {
     v.innerHTML = `<section class="panel first">${icon("shop", 40)}<h2>开始整理你的第一批商品</h2><p>这是独立的空白店铺。先导入商品目录，再按 SKU 匹配成本、订单和 WFS 库存。</p><div class="actions">${isAdmin() ? btn("nav", "API 与 AI 设置", "connections", "primary", "connections") : ""}${btn("nav", "打开数据中心", "data", "", "data")}</div></section>`;
     return;
   }
@@ -301,10 +286,8 @@ function paint() {
     ads: advertising,
     target: rivals,
     ai: brief,
-    task: tasks,
     connections: integrations.view,
     data: center,
-    users: users,
   };
   v.innerHTML = views[page]();
   salesBoard.labels();
@@ -496,7 +479,6 @@ function filtered() {
         p.event,
         p.rival,
         p.reason,
-        p.subject,
         p.campaign,
         p.term,
         p.campaign_name,
@@ -814,7 +796,7 @@ function brief() {
                   .slice(0, 3)
                   .map(
                     (p) =>
-                      `<div class="advice">${link("detail", p.sku, p.sku)}<span>${fn(p)}</span>${canWrite() ? btn("follow", "跟进", "plus", "", p.sku) : ""}</div>`,
+                      `<div class="advice">${link("detail", p.sku, p.sku)}<span>${fn(p)}</span></div>`,
                   )
                   .join("")
               : "<p>暂无符合条件的记录。</p>"
@@ -823,82 +805,9 @@ function brief() {
       .join("")
   );
 }
-function tasks() {
-  return (
-    stats(
-      Object.entries(taskNames)
-        .map(([k, t]) => [t, R.tasks.filter((x) => x.state === k).length])
-        .concat([["已逾期", R.tasks.filter((t) => t.due < session.today && t.state !== "done").length]]),
-    ) +
-    grid(
-      R.tasks,
-      [
-        ["跟进事项", (p) => p.subject, (v) => `<span class="multiline">${esc(v)}</span>`],
-        skuCol,
-        ["负责人", (p) => R.members.find((m) => m.id === p.owner)?.name || "需重新分配"],
-        [
-          "到期日",
-          (p) => p.due,
-          (v, p) => (p.state !== "done" && v < session.today ? pill(v, "red") : v),
-        ],
-        [
-          "状态",
-          (p) => p.state,
-          (v) => pill(taskNames[v], v === "done" ? "green" : v === "doing" ? "blue" : "orange"),
-        ],
-        ["", () => "", (_, t) => (canWrite() ? link("task", "编辑", t.id) : "")],
-      ],
-      Object.entries(taskNames)
-        .map(([k, t]) => [k, t, (p) => p.state === k])
-        .concat([["me", "我的任务", (p) => p.owner === session.user.id]]),
-    )
-  );
-}
-function users() {
-  if (!offline)
-    api("users")
-      .then((data) => {
-        if ($("#accounts")) {
-          $("#accounts").innerHTML = userTable(data);
-          session.accounts = data;
-        }
-      })
-      .catch(problem);
-  const userTable = (data) =>
-    table(
-      data,
-      [
-        ["账号", (p) => p.name],
-        ["角色", (p) => role[p.role]],
-        [
-          "店铺",
-          (p) =>
-            p.role === "admin"
-              ? "全部"
-              : session.stores
-                  .filter((s) => p.stores.includes(s.id))
-                  .map((s) => s.name)
-                  .join("，"),
-        ],
-        ["状态", (p) => p.active, (v) => (v ? pill("正常", "green") : pill("停用"))],
-        [
-          "",
-          () => "",
-          (_, p) => (p.role === "admin" ? link("password", "修改密码") : link("user", "编辑", p.id)),
-        ],
-      ],
-      false,
-    );
-  return (
-    hint(
-      "管理员维护店铺、成本、结算和成员。运营可导入业务数据和跟进任务。只读成员也可查看授权店铺的财务数据及导出表格。",
-    ) +
-    `<section class="panel" id="accounts">${offline ? userTable([{ ...session.user, active: true }]) : noData("正在读取成员")}</section>`
-  );
-}
 function center() {
   const spec = session.specs[kind],
-    allowed = !offline && canWrite() && (isAdmin() || !["costs", "payouts"].includes(kind));
+    allowed = !offline && canWrite();
   return `${store.demo ? hint("当前是模拟店铺。请单独新增空白店铺录入真实数据，避免与示例混合。", "amber") : ""}
  <div class="twocol report-center"><section class="panel box stack"><h2>导入报表</h2>
  <label>数据类型<select id="kind">${opts(reportFiles.options(), kind)}</select></label>
@@ -950,7 +859,7 @@ function detail(sku) {
   dialog(
     "商品明细",
     `<div class="stack">
- <div class="row">${thumb(p)}<div class="fill"><h2>${esc(p.title)}</h2><small>${esc(sku)} · ${usd(p.price)} · ${esc(p.listing)}</small></div>${canWrite() ? btn("follow", "跟进", "plus", "primary", sku) : ""}</div>
+ <div class="row">${thumb(p)}<div class="fill"><h2>${esc(p.title)}</h2><small>${esc(sku)} · ${usd(p.price)} · ${esc(p.listing)}</small></div></div>
  <div class="row"><span>父体　${parent ? esc(parent.title) + " · " + esc(parent.sku) : "独立 SKU"}</span><div class="fill"></div>${!offline && canWrite() ? link("family", "调整归属", sku) : ""}</div>
  <div class="row"><b>${R.start} 至 ${R.end}</b><div class="fill"></div>${link("explain", "计算口径")}</div>
  <div class="facts">${[
@@ -1012,34 +921,6 @@ function detail(sku) {
       .catch(problem);
   }
 }
-function taskDialog(t = {}, sku = "") {
-  const owners = R.members.filter((m) => m.role !== "viewer").map((m) => [m.id, m.name]);
-  dialog(
-    t.id ? "编辑任务" : "新建任务",
-    `<form class="stack" id="savetask"><input type="hidden" name="id" value="${t.id || 0}">
- ${field("跟进事项", "subject", t.subject || "", "text", 'maxlength="160" required')}
- ${select("关联商品", "sku", [["", "无关联"], ...R.products.map((p) => [p.sku, p.sku + " · " + p.title])], t.sku || sku)}
- ${select("负责人", "owner", owners, t.owner || session.user.id)}${field("截止日", "due", t.due || dateOff(session.today, 1), "date", "required")}
- ${select("进度", "state", Object.entries(taskNames), t.state || "open")}${submit("保存任务")}</form>`,
-  );
-}
-function userDialog(a = {}) {
-  dialog(
-    a.id ? "编辑成员" : "新增成员",
-    `<form id="account" class="stack"><input type="hidden" name="id" value="${a.id || 0}">${field("账号", "name", a.name, "text", 'required maxlength="36" autocomplete="off"')}${field(a.id ? "重置密码（留空保留）" : "初始密码 · 至少 10 个字符", "password", "", "password", (a.id ? "" : "required ") + 'minlength="10" maxlength="256" autocomplete="new-password"')}
- ${select(
-   "角色",
-   "role",
-   [
-     ["operator", "运营"],
-     ["viewer", "只读"],
-   ],
-   a.role,
- )}<b>授权店铺</b>${session.stores.map((s) => `<label class="check"><input name="stores" type="checkbox" value="${s.id}" ${(a.stores || [store.id]).includes(s.id) ? "checked" : ""}>${esc(s.name)}</label>`).join("")}
- <label class="check"><input type="checkbox" name="active" ${a.active === 0 ? "" : "checked"}>允许登录</label>${submit("保存并更新权限")}</form>`,
-  );
-}
-
 function edit(kind, sku) {
   const p = R.products.find((p) => p.sku === sku),
     c = p.cost;
@@ -1226,7 +1107,7 @@ async function inspect(batch, received) {
 function profile() {
   dialog(
     "个人账号",
-    `<div class="stack"><h2>${esc(session.user.name)} · ${role[session.user.role]}</h2>${offline ? hint("离线演示仅供查看。要使用自己的数据，请启动本地版。") : btn("password", "修改密码", "edit") + btn("logout", "退出登录", "exit")}</div>`,
+    `<div class="stack"><h2>${esc(session.user.name)} · ${offline ? "离线演示" : "本机账号"}</h2>${offline ? hint("离线演示仅供查看。要使用自己的数据，请启动本地版。") : btn("password", "修改密码", "edit") + btn("logout", "退出登录", "exit")}</div>`,
   );
 }
 function search() {
@@ -1244,7 +1125,7 @@ function look(t) {
 function newstore() {
   dialog(
     "新增店铺",
-    `<form id="newstore" class="stack">${field("店铺名称", "name", "", "text", 'required maxlength="48"')}${hint("新店铺从空白数据开始。成员需要单独授权。")}${submit("创建店铺")}</form>`,
+    `<form id="newstore" class="stack">${field("店铺名称", "name", "", "text", 'required maxlength="48"')}${hint("新店铺从空白数据开始，商品、订单和 API 连接按店铺独立管理。")}${submit("创建店铺")}</form>`,
   );
 }
 async function action(k, v) {
@@ -1254,25 +1135,9 @@ async function action(k, v) {
   if (k.startsWith("daily-")) return salesBoard.act(k, v);
   if (
     offline &&
-    [
-      "newuser",
-      "password",
-      "newstore",
-      "coverage",
-      "plan",
-      "cost",
-      "rival",
-      "stockedit",
-      "user",
-      "follow",
-      "newtask",
-      "task",
-    ].includes(k)
+    ["password", "newstore", "coverage", "plan", "cost", "rival", "stockedit"].includes(k)
   ) {
-    return dialog(
-      "离线演示",
-      hint("此文件只展示模拟数据。要新增成员、跟进任务或修改店铺资料，请启动本地版。"),
-    );
+    return dialog("离线演示", hint("此文件仅展示模拟数据。要修改店铺资料，请启动本地版。"));
   }
   switch (k) {
     case "retry":
@@ -1328,16 +1193,6 @@ async function action(k, v) {
     case "prev":
       pageNo--;
       return renderGrid();
-    case "newtask":
-      return taskDialog();
-    case "follow":
-      return taskDialog({}, v);
-    case "task":
-      return taskDialog(R.tasks.find((t) => t.id === +v));
-    case "newuser":
-      return userDialog();
-    case "user":
-      return userDialog(session.accounts.find((a) => a.id === +v));
     case "stockedit":
       return edit("stock", v);
     case "cost":
@@ -1435,12 +1290,6 @@ async function submitForm(form) {
     }
     case "coverage":
       await post("coverage", { ...values, complete: values.complete === "yes" });
-      break;
-    case "savetask":
-      await post("tasks");
-      break;
-    case "account":
-      await api("users", { ...values, active: fd.has("active"), stores: fd.getAll("stores") });
       break;
     case "edit": {
       const fields = session.specs[values.kind].fields;

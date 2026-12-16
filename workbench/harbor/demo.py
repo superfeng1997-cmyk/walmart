@@ -19,7 +19,7 @@ CATALOG = [
 COLORS = ["岩灰", "暖白", "松绿", "沙色", "雾蓝", "夜黑", "浅紫", "陶土"]
 
 
-def create_demo(db, owner):
+def create_demo(db):
     now = today()
     sid = db.execute("INSERT INTO stores(name,demo) VALUES('西岸家居 · US',1)").lastrowid
 
@@ -144,17 +144,5 @@ def create_demo(db, owner):
                         0 if i in (6, 12, 35) else round(price * qty * 0.42),
                     ),
                 )
-    db.execute(
-        "INSERT INTO tasks(store,sku,subject,owner,due,state,updated) VALUES(?,?,?,?,?,?,?)",
-        (
-            sid,
-            "HB-LA-1001",
-            "向供应商确认加急补货时间",
-            owner,
-            date(1),
-            "doing",
-            date(0),
-        ),
-    )
     audit(db, sid, "系统", "已载入 64 个模拟 SKU，不连接真实店铺")
     return sid

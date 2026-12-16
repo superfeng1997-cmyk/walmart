@@ -2,6 +2,7 @@
 
 import base64
 import io
+import json
 import os
 import secrets
 import tempfile
@@ -439,21 +440,45 @@ class Reports(unittest.TestCase):
         self.post("1/brief", dict(body, version=1, end=tomorrow, entries={"samples": "13"}))
         self.assertEqual(self.report()["brief"]["entries"], body["entries"])
         self.assertNotIn("核对图片", str(self.client.get("/api/session").json()))
-        staff = dict(name="运营", password=secrets.token_hex())
-        self.post("users", dict(staff, role="operator", stores=[1]))
-        self.post("login", staff)
-        self.assertIsNone(self.report()["brief"]["layout"])
-        self.post("1/brief", dict(body, entries={"launch": "其他"}))
-        self.post("2/brief", body, 403)
+        self.post("2/brief", dict(body, entries={"launch": "其他"}))
+        self.assertEqual(self.report(2)["brief"]["entries"], {"launch": "其他"})
+        self.post("logout", {})
         self.post("login", self.user)
         self.assertEqual(self.report()["brief"]["entries"], body["entries"])
 
-    def test_brief_rejects_invalid_operands_and_roles(self):
+    def test_legacy_brief_ignores_retired_metrics_without_data_loss(self):
+        layout = dict(
+            metrics=["overdue", "sales"],
+            sections=["loss"],
+            ad_reports=[],
+            custom=[dict(id="launch", name="新品计划", op="note")],
+        )
+        entries = {"launch": "检查库存"}
+        with db.connect() as conn:
+            conn.execute("INSERT INTO brief_settings VALUES(1,1,?,7)", (json.dumps(layout),))
+            conn.execute(
+                "INSERT INTO brief_entries VALUES(1,1,?,?,?)", (DATE, DATE, json.dumps(entries))
+            )
+        brief = self.report()["brief"]
+        self.assertEqual(brief["layout"], dict(layout, metrics=["sales"]))
+        self.assertEqual(brief["entries"], entries)
+        with db.connect() as conn:
+            self.assertEqual(
+                json.loads(conn.execute("SELECT layout FROM brief_settings").fetchone()[0]), layout
+            )
+        self.assertEqual(self.post("1/brief", dict(end=DATE, days=1, **brief))["version"], 8)
+        with db.connect() as conn:
+            single = dict(metrics=["overdue"], sections=[], custom=[], ad_reports=[])
+            conn.execute("UPDATE brief_settings SET layout=?", (json.dumps(single),))
+        self.assertEqual(self.report()["brief"], dict(layout=None, version=8, entries={}))
+
+    def test_brief_rejects_invalid_operands_and_signed_out_writes(self):
         body = dict(
             end=DATE, days=1, version=0, layout=dict(metrics=["units"], sections=[], custom=[])
         )
         for attributes in [
             {"metrics": ["not-a-metric"]},
+            {"metrics": ["overdue"]},
             {"metrics": ["units", "units"]},
             {
                 "custom": [
@@ -465,12 +490,10 @@ class Reports(unittest.TestCase):
             self.post("1/brief", dict(body, layout=dict(body["layout"], **attributes)), 400)
         self.post("1/brief", dict(body, entries={"oops": "unsupported"}), 400)
         self.assertIsNone(self.report()["brief"]["layout"])
-        viewer = dict(name="只读", password=secrets.token_hex())
-        self.post("users", dict(viewer, role="viewer", stores=[1]))
-        self.post("login", viewer)
-        self.post("1/brief", body, 403)
-        self.post("1/connections/advertising", {"action": "check"}, 403)
-        self.upload("ads", ADS, status=403)
+        self.post("logout", {})
+        self.post("1/brief", body, 401)
+        self.post("1/connections/advertising", {"action": "check"}, 401)
+        self.upload("ads", ADS, status=401)
 
     def test_advertising_signature_status_and_secrecy(self):
         signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

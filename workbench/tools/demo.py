@@ -25,10 +25,7 @@ def sample_data(client):
     store = session["stores"][0]
     assert not store["ready"] and not store["marketplace"] and not store["model"]
     snapshot = client.get("/api/1/report?days=1").raise_for_status().json()
-    base = {
-        k: snapshot[k]
-        for k in ("earliest", "latest", "shortHistory", "matrix", "members", "tasks", "log")
-    }
+    base = {k: snapshot[k] for k in ("earliest", "latest", "shortHistory", "matrix", "log")}
     products = sorted(snapshot["products"], key=lambda p: p["sku"])
     for p in products:
         del p["stats"], p["before"]

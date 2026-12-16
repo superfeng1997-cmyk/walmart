@@ -214,24 +214,20 @@ class Settings(unittest.TestCase):
             )
         self.assertEqual(len(self.seen), 3)
 
-    def test_restricted_role_cannot_configure_or_bill(self):
+    def test_signed_out_cannot_configure_or_bill(self):
         self.post("1/connections/model", self.cloud)
         self.post("1/connections/marketplace", self.market)
-        user = dict(name="reader", password=secrets.token_hex())
-        self.post("users", dict(user, role="viewer", stores=[1]))
-        self.post("login", user)
-        status = self.status()[0]
-        self.assertIsNone(status["model"])
-        self.assertIsNone(status["marketplace"])
+        self.post("logout", {})
+        self.assertNotIn("stores", self.client.get("/api/session").json())
         for route, body in [
             ("model", self.cloud),
             ("marketplace", self.market),
             ("models", {}),
             ("download", dict(name=models.DOWNLOADS[0], confirm_download=True)),
         ]:
-            self.post("1/connections/" + route, body, 403)
+            self.post("1/connections/" + route, body, 401)
         self.post(
-            "1/ask", dict(self.query, provider="openai", name="test-model", confirm_cloud=True), 403
+            "1/ask", dict(self.query, provider="openai", name="test-model", confirm_cloud=True), 401
         )
         self.assertEqual(len(self.seen), 2)
 
