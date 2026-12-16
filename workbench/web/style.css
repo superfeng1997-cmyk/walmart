@@ -2035,3 +2035,241 @@ form .primary {
     min-width: 48px;
   }
 }
+
+/* Calendar dates share a single current selection with the editable date fields. */
+dialog.period-dialog {
+  width: min(694px, 95vw);
+}
+.period-dialog .dbody {
+  padding-block: 17px;
+}
+.period-choices {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 7px;
+}
+.period-choices button {
+  padding: 0 5px;
+  min-height: 34px;
+  border-radius: 7px;
+}
+.period-choices [aria-pressed="true"] {
+  border-color: #a6bdfc;
+  background: #eef3ff;
+  color: #2353df;
+  font-weight: 600;
+}
+.period-label,
+.period-fields,
+.period-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.period-label {
+  justify-content: space-between;
+  margin: 18px 0 9px;
+}
+.period-fields {
+  color: #53627b;
+}
+.period-fields label {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+  padding-inline-start: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #f8faff;
+  font-size: 12px;
+}
+.period-fields input {
+  flex: 1;
+  width: 100%;
+  color: var(--ink);
+  border-width: 0 0 0 1px;
+  border-radius: 0 8px 8px 0;
+}
+.month-picker {
+  position: relative;
+  margin: 15px 0 10px;
+}
+.months {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 30px;
+}
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-template-rows: 32px 30px repeat(6, 33px);
+  text-align: center;
+  align-items: center;
+}
+.month-grid b {
+  grid-column: span 7;
+  font-size: 14px;
+}
+.month-picker button {
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+}
+.month-picker [data-shift] {
+  position: absolute;
+  top: 1px;
+  width: 33px;
+  color: #4d5f7f;
+  border: 1px solid var(--border);
+}
+.month-picker [data-shift="1"] {
+  right: 0;
+}
+.month-picker :disabled {
+  opacity: 1;
+  color: #c0c8d7;
+  cursor: default;
+  background: white;
+}
+.month-grid [aria-current="date"] {
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1px #97afff;
+}
+.month-grid .between {
+  color: #2149b6;
+  background: #edf3ff;
+  border-radius: 0;
+}
+.month-grid [aria-pressed="true"] {
+  background: var(--blue);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: none;
+}
+.month-grid button:enabled:hover {
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.period-notes {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: #62708a;
+}
+#period-instruction {
+  font-size: 13px;
+  color: #3354a7;
+}
+.period-footer {
+  margin-top: 15px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+#period-info {
+  flex: 1;
+}
+#period-info small {
+  display: block;
+  margin-top: 1px;
+}
+#period-info strong {
+  color: var(--blue);
+}
+#period-info.invalid {
+  color: #bc2943;
+  font-size: 13px;
+}
+.period-footer button {
+  width: auto;
+  min-height: 39px;
+}
+.period-footer button:disabled {
+  cursor: not-allowed;
+}
+@media (max-width: 700px) {
+  dialog.period-dialog {
+    width: min(435px, 95vw);
+    max-height: 95dvh;
+  }
+  .period-dialog .dbody {
+    padding: 12px 14px;
+  }
+  .period-choices {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .period-label {
+    margin-top: 12px;
+  }
+  .period-fields {
+    gap: 5px;
+  }
+  .period-fields label {
+    flex-direction: column;
+    align-items: start;
+    gap: 2px;
+    background: white;
+    border: 0;
+    padding: 0;
+  }
+  .period-fields input {
+    flex: none;
+    padding: 0 6px;
+    min-height: 36px;
+    height: 36px;
+    font-size: 13px;
+    border: 1px solid #d9dfeb;
+    border-radius: 7px;
+  }
+  .period-fields svg {
+    align-self: end;
+    margin-bottom: 10px;
+  }
+  .month-picker {
+    margin: 10px 0 7px;
+  }
+  .months {
+    display: block;
+  }
+  .month-grid:first-child {
+    display: none;
+  }
+  .period-footer {
+    margin-top: 10px;
+    padding-top: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  #period-info {
+    flex-basis: 100%;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .period-footer .primary {
+    flex: 1;
+  }
+}
+@media (max-width: 380px) {
+  .period-fields svg {
+    display: none;
+  }
+  .period-fields input {
+    padding: 0 2px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 760px) {
+  .period-footer {
+    position: sticky;
+    bottom: -1px;
+    background: white;
+    padding-bottom: 9px;
+    margin-bottom: -9px;
+  }
+  .month-grid {
+    grid-template-rows: 32px 26px repeat(6, 31px);
+  }
+}

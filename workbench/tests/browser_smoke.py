@@ -9,11 +9,124 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_period(page, shots):
+    """Test both the standalone reader and the HTTP implementation via their shared UI."""
+    today = date.fromisoformat(page.evaluate("session.today"))
+    previous = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    first, last = previous - timedelta(days=3), previous + timedelta(days=4)
+    original_daily = page.evaluate("R.matrix.units")
+    calendar = page.locator('[data-action="calendar"]')
+    form = page.locator("#period")
+    start = form.locator("[name=start]")
+    end = form.locator("[name=end]")
+    apply = form.locator("[type=submit]")
+    info = form.locator("#period-info")
+
+    def select(key):
+        form.locator(f'[data-action="period"][data-v="{key}"]').click()
+        expect(form).not_to_be_visible()
+
+    calendar.click()
+    page.set_viewport_size({"width": 390, "height": 800})
+    expect(form.locator(".month-grid:visible")).to_have_count(1)
+    assert form.evaluate("(f) => f.scrollWidth <= f.clientWidth")
+    form.locator('[data-shift="-1"]').click()
+    form.locator('[data-shift="1"]').click()
+    # From the first of a month, cross back a day without a pointer.
+    month_start = (today - timedelta(days=1)).replace(day=1)
+    form.locator(f'[data-day="{month_start}"]').focus()
+    page.keyboard.press("ArrowLeft")
+    expect(form.locator(f'[data-day="{month_start - timedelta(days=1)}"]')).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(info).to_contain_text("共 1 天")
+    end.fill(today.isoformat())
+    start.fill((today - timedelta(days=90)).isoformat())
+    expect(info).to_contain_text("90 天")
+    expect(apply).to_be_disabled()
+    end.fill((today + timedelta(days=1)).isoformat())
+    expect(info).to_contain_text("结束日期不能晚于")
+    end.fill((today - timedelta(days=1)).isoformat())
+    start.fill(today.isoformat())
+    expect(info).to_contain_text("开始日期不能晚于")
+    start.fill("")
+    expect(apply).to_be_disabled()
+    form.locator('[data-action="close"]').click()
+    expect(calendar).to_contain_text("14 天")
+
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    calendar.click()
+    start.fill(first.isoformat())
+    end.fill(last.isoformat())
+    expect(info).to_contain_text("共 8 天")
+    expect(info).to_contain_text(str(first - timedelta(days=8)))
+    expect(form.locator(".month-grid:visible")).to_have_count(2)
+    if shots:
+        page.mouse.move(1, 1)
+        page.evaluate("Promise.all(document.getAnimations().map(a => a.finished))")
+        page.screenshot(path=str(Path(shots) / "custom-dates.png"))
+    apply.click()
+    expect(calendar).to_contain_text("8 天")
+    assert page.evaluate("[R.start, R.end, R.days]") == [str(first), str(last), 8]
+    assert page.evaluate("R.matrix.units") == original_daily
+    assert page.evaluate("""() => R.daily.length===8 &&
+        R.daily.reduce((n,d)=>n+d.sales, 0)===R.total.sales &&
+        R.products.reduce((n,p)=>n+p.stats.units, 0)===R.total.units &&
+        R.terms.reduce((n,t)=>n+t.spend, 0)===R.total.spend &&
+        [...R.orders, ...R.refunds].every(r=>r.day>=R.start && r.day<=R.end)""")
+    daily = page.evaluate("R.daily")
+    with page.expect_download() as download:
+        page.locator('[data-action="export"]').click()
+    assert f"{first}-{last}" in download.value.suggested_filename
+    with download.value.path().open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert sum(int(r["销量"].replace(",", "")) for r in rows) == sum(d["units"] for d in daily)
+
+    page.locator("aside [data-v=orders]").click()
+    expect(calendar).to_contain_text("8 天")
+    calendar.click()
+    # Choose the endpoints in reverse order and restrict a previous report by a day.
+    form.locator(f'[data-day="{last}"]').click()
+    form.locator(f'[data-day="{first + timedelta(days=1)}"]').click()
+    expect(info).to_contain_text("共 7 天")
+    expect(form.locator('[data-v="7"]')).to_have_attribute("aria-pressed", "false")
+    apply.click()
+    expect(calendar).to_contain_text("7 天")
+    assert page.evaluate("R.daily") == daily[1:]
+    calendar.click()
+    form.locator(f'[data-day="{last}"]').click()
+    expect(info).to_contain_text("共 1 天")
+    apply.click()
+    expect(calendar).to_contain_text("1 天")
+    assert page.evaluate("R.daily") == daily[-1:]
+    with page.expect_download() as orders:
+        page.locator('[data-action="export"]').click()
+    with orders.value.path().open(encoding="utf-8-sig") as f:
+        assert {r["下单日"] for r in csv.DictReader(f)} == {str(last)}
+    for key, a, b in [
+        ("today", today, today),
+        ("yesterday", today - timedelta(days=1), today - timedelta(days=1)),
+        ("month", today.replace(day=1), today),
+        ("last-month", previous, today.replace(day=1) - timedelta(days=1)),
+        ("90", today - timedelta(days=90), today - timedelta(days=1)),
+        ("7", today - timedelta(days=7), today - timedelta(days=1)),
+    ]:
+        calendar.click()
+        select(key)
+        assert page.evaluate("[R.start, R.end]") == [str(a), str(b)]
+        if key == "today":
+            assert page.evaluate("R.total.units") == original_daily[0]
+        if key == "90":
+            assert page.evaluate("!hasComparison()")
+    page.locator("aside [data-v=home]").click()
+    print("Custom dates, shortcuts, daily independence and CSV date checks passed", flush=True)
 
 
 def screen(page, url, offline=False, shots=None):
@@ -106,6 +219,7 @@ def screen(page, url, offline=False, shots=None):
     page.locator("#daily-search").fill("")
     nav("home")
     print("Daily sales, folding, aggregation, date ranges and export passed", flush=True)
+    check_period(page, shots)
     click("calendar")
     page.locator('[data-action=period][data-v="30"]').click()
     expect(page.locator("[data-action=calendar]")).to_contain_text("30 天")

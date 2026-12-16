@@ -1,18 +1,61 @@
-"""Build a portable read-only demo using a newly created disposable workspace."""
+"""Build an offline date explorer from a new, disposable demonstration store."""
 
+import gzip
 import json
 import os
 import secrets
 import sys
 import tempfile
-from datetime import timedelta
+from base64 import b64encode
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from harbor.app import WEB, app
-from harbor.db import today
+from harbor.db import connect, daylist
+from harbor.metrics import report
+
+
+def sample_data(client):
+    session = client.get("/api/session").raise_for_status().json()
+    session["ai"] = False
+    assert len(session["stores"]) == 1 and session["stores"][0]["demo"]
+    store = session["stores"][0]
+    snapshot = client.get("/api/1/report?days=1").raise_for_status().json()
+    base = {
+        k: snapshot[k]
+        for k in ("earliest", "latest", "shortHistory", "matrix", "members", "tasks", "log")
+    }
+    products = sorted(snapshot["products"], key=lambda p: p["sku"])
+    for p in products:
+        del p["stats"], p["before"]
+    base["products"] = products
+    history = []
+    # Reuse the production accounting rules, including PO deduplication and per-line
+    # rounding. Only the additive daily results need to be combined in the browser.
+    with connect() as db:
+        first = date.fromisoformat(base["earliest"])
+        last = date.fromisoformat(session["today"])
+        for day in daylist(first, last):
+            r = report(db, store, date.fromisoformat(day), 1)
+            stats = {p["sku"]: p["stats"] for p in r["products"]}
+            history.append(
+                dict(
+                    day=day,
+                    total=r["total"],
+                    covered=r["covered"],
+                    skus=stats,
+                    terms=r["terms"],
+                    orders=r["orders"],
+                    refunds=r["refunds"],
+                )
+            )
+    # Keep the portable file small without any external scripts or CDN.
+    body = json.dumps(history, ensure_ascii=False, separators=(",", ":")).encode()
+    archive = b64encode(gzip.compress(body, mtime=0)).decode("ascii")
+    return dict(session=session, base=base, archive=archive)
 
 
 def build(target):
@@ -22,16 +65,7 @@ def build(target):
                 "/api/setup",
                 json=dict(name="演示管理员", password=secrets.token_urlsafe(40), demo=True),
             ).raise_for_status()
-            session = c.get("/api/session").raise_for_status().json()
-            session["ai"] = False
-            assert len(session["stores"]) == 1 and session["stores"][0]["demo"]
-            data = {"session": session, "reports": {}}
-            for n in [7, 14, 30]:
-                data["reports"][n] = (
-                    c.get(f"/api/1/report?days={n}&end={today() - timedelta(days=1)}")
-                    .raise_for_status()
-                    .json()
-                )
+            data = sample_data(c)
 
     def contents(f):
         return (WEB / f).read_text(encoding="utf-8")
@@ -41,16 +75,16 @@ def build(target):
         '<link rel="stylesheet" href="/web/style.css" />', f"<style>{contents('style.css')}</style>"
     )
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
+    reader = Path(__file__).with_suffix(".js").read_text(encoding="utf-8")
     html = html.replace(
         '<script src="/web/art.js"></script>',
-        f"<script>window.SAMPLE={payload}</script><script>{contents('art.js')}</script>",
+        f"<script>window.SAMPLE={payload}</script><script>{reader}</script>"
+        f"<script>{contents('art.js')}</script>",
     )
-    html = html.replace(
-        '<script src="/web/app.js"></script>', f"<script>{contents('app.js')}</script>"
-    )
-    html = html.replace(
-        '<script src="/web/daily.js"></script>', f"<script>{contents('daily.js')}</script>"
-    )
+    for name in ("period.js", "daily.js", "app.js"):
+        html = html.replace(
+            f'<script src="/web/{name}"></script>', f"<script>{contents(name)}</script>"
+        )
     if "/web/" in html:
         raise RuntimeError("Unexpected dependency on an external resource")
     target.write_text(html, encoding="utf-8")

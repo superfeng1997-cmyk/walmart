@@ -123,6 +123,7 @@ function problem(err) {
   } else toast(err.message, true);
 }
 function dialog(title, content, wide = false) {
+  modal.setAttribute("aria-label", title);
   modal.className = wide ? "wide" : "";
   modal.innerHTML = `<header><h2>${esc(title)}</h2>${bare("close", "关闭", "close")}</header><div class="dbody">${content}<div class="errorbox" role="alert"></div></div>`;
   if (!modal.open) modal.showModal();
@@ -185,7 +186,7 @@ function reset() {
 }
 async function boot(sid) {
   const my = ++stamp;
-  const sess = offline ? offline.session : await api("session");
+  const sess = offline ? await offline.open() : await api("session");
   if (my !== stamp) return;
   if (!sess.user) return auth(sess.setup);
   session = sess;
@@ -197,17 +198,27 @@ async function boot(sid) {
   }
   await load();
 }
-async function load() {
+async function load(range) {
   const my = ++stamp;
-  modelAnswer = "";
+  const query = range || { days, end };
   root.classList.add("loading");
   try {
-    const data = offline ? offline.reports[days] : await api(path(`report?days=${days}&end=${end}`));
+    const data = offline
+      ? offline.report(query.days, query.end)
+      : await api(path(`report?days=${query.days}&end=${query.end}`));
     if (my !== stamp) return;
+    if (range) {
+      modal.close();
+      pageNo = 0;
+    }
+    modelAnswer = "";
     R = data;
+    session.today = data.matrix.dates[0];
+    days = data.days;
+    end = data.end;
     paint();
   } catch (e) {
-    if (my === stamp) {
+    if (my === stamp && !range) {
       root.innerHTML = noData(e.message) + btn("retry", "重试", "sync");
     }
     throw e;
@@ -244,7 +255,7 @@ function paint() {
  <div class="notify">${bare("nav", "团队任务", "bell", "task")}${active ? "<i></i>" : ""}</div>
  <button class="profile" data-action="profile"><b>${esc([...session.user.name][0].toUpperCase())}</b><span>${esc(session.user.name)}<small>${role[session.user.role]}</small></span>${icon("down", 14)}</button>
  </div><div class="content"><div class="heading"><h1>${titles[page]}</h1>
- <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${!["home", "daily", "data", "task", "users"].includes(page) ? `<button data-action="calendar">${icon("calendar", 16)}${dateText(R.start)} – ${dateText(R.end)} <span class="dim">${days} 天</span>${icon("down", 14)}</button>` : ""}
+ <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${!["home", "daily", "data", "task", "users"].includes(page) ? reportPeriod.button() : ""}
  ${["cube", "stock", "orders", "ads", "target"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
  ${page === "task" && canWrite() ? btn("newtask", "新建任务", "plus", "primary") : ""}
  ${page === "data" && isAdmin() ? btn("newstore", "新增店铺", "plus", "primary") : ""}
@@ -280,8 +291,9 @@ function go(k, f = "") {
   paint();
   window.scrollTo(0, 0);
 }
+const hasComparison = () => reportPeriod.comparable(R.start, R.days);
 function delta(a, b, invert = false) {
-  if (a == null || b == null || b === 0) return '<span class="dim">—</span>';
+  if (!hasComparison() || a == null || b == null || b === 0) return '<span class="dim">—</span>';
   const change = ((a - b) / Math.abs(b)) * 100;
   return `<span class="delta ${change === 0 ? "" : change > 0 !== invert ? "positive" : "negative"}">${change === 0 ? "" : icon(change > 0 ? "up" : "fall", 13)}${Math.abs(change).toFixed(1)}%</span>`;
 }
@@ -378,7 +390,7 @@ const urgent = (p) => ["empty", "urgent"].includes(p.risk);
 const unpublished = (p) => p.listing.toUpperCase() !== "PUBLISHED";
 const waste = (t) => !t.attributed && t.spend > 0 && t.clicks >= 20;
 const priceGap = (p) => p.rivals.length && p.rivals[0].price < p.price;
-const declining = (p) => p.before.sales > 0 && p.stats.sales < p.before.sales * 0.7;
+const declining = (p) => hasComparison() && p.before.sales > 0 && p.stats.sales < p.before.sales * 0.7;
 const alerts = () => [
   ["stock", "断货风险", "stock", "urgent", R.products.filter(urgent), "red", "款"],
   ["trend", "预估亏损", "cube", "loss", R.products.filter(lost), "orange", "款"],
@@ -399,7 +411,7 @@ function warnings() {
     : "";
 }
 function overview() {
-  return `${salesBoard.view()}<div class="heading period-tools"><h2>周期经营指标</h2><div class="actions"><button data-action="calendar">${icon("calendar", 16)}${dateText(R.start)} – ${dateText(R.end)} <span class="dim">${days} 天</span>${icon("down", 14)}</button>${btn("export", "导出", "download")}</div></div>${warnings()}${kpis()}<div class="duo">
+  return `${salesBoard.view()}<div class="heading period-tools"><h2>周期经营指标</h2><div class="actions">${reportPeriod.button()}${btn("export", "导出", "download")}</div></div>${warnings()}${kpis()}<div class="duo">
  <section class="panel box trend"><div class="row"><h2>经营趋势</h2><div class="fill"></div><div class="segments">${[
    ["sales", "金额"],
    ["orders", "订单"],
@@ -1095,13 +1107,6 @@ async function inspect(batch) {
     true,
   );
 }
-function calendar() {
-  dialog(
-    "报表日期 · 美国中部时间",
-    `<div class="stack"><div class="actions">${[7, 14, 30].map((n) => btn("period", "近 " + n + " 天", "", n === days ? "primary" : "", n)).join("")}</div><p>快捷选项以昨天为截止日，比较上一段相同天数。库存和竞品使用最新快照。</p>
- ${offline ? "" : `<form id="period" class="stack">${field("开始日期", "start", R.start, "date", "required")}${field("结束日期", "end", end, "date", `required max="${session.today}"`)}${submit("查看自定义范围 · 最多 90 天")}</form>`}</div>`,
-  );
-}
 function profile() {
   dialog(
     "个人账号",
@@ -1174,16 +1179,17 @@ async function action(k, v) {
     case "search":
       return search();
     case "calendar":
-      return calendar();
+      return reportPeriod.open();
     case "metric":
       metric = v;
       return paint();
     case "period":
-      days = +v;
-      end = dateOff(session.today, -1);
-      pageNo = 0;
-      modal.close();
-      return load();
+      waiting = true;
+      try {
+        return await reportPeriod.preset(v);
+      } finally {
+        waiting = false;
+      }
     case "export":
       return exportRows();
     case "tab":
@@ -1295,15 +1301,8 @@ async function submitForm(form) {
       modal.close();
       toast("已更新");
       return boot(store.id);
-    case "period": {
-      const count = (Date.parse(values.end) - Date.parse(values.start)) / 86400000 + 1;
-      if (!(count > 0 && count <= 90)) throw Error("请选择 1 至 90 天的有效范围");
-      days = count;
-      end = values.end;
-      modal.close();
-      pageNo = 0;
-      return load();
-    }
+    case "period":
+      return reportPeriod.apply(values.start, values.end);
     case "ask": {
       const answer = await post("ask", { ...values, days, end });
       modelAnswer = answer.answer;

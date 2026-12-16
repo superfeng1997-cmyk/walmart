@@ -88,6 +88,40 @@ class Workspace(unittest.TestCase):
         self.post("login", dict(self.admin, password=new))
         self.report()
 
+    def test_custom_date_boundaries_and_previous_period(self):
+        self.save(
+            "orders",
+            "old,1,A-001,2024-02-25,6,60,Delivered\n"
+            "first,1,A-001,2024-02-28,3,30,Delivered\n"
+            "leap,1,A-001,2024-02-29,4,40,Delivered\n"
+            "last,1,A-001,2024-03-01,5,50,Delivered\n"
+            "out,1,A-001,2024-03-02,9,90,Delivered",
+        )
+        r = self.c.get("/api/1/report?days=3&end=2024-03-01").raise_for_status().json()
+        self.assertEqual((r["start"], r["end"]), ("2024-02-28", "2024-03-01"))
+        self.assertEqual([d["units"] for d in r["daily"]], [3, 4, 5])
+        self.assertEqual((r["total"]["units"], r["before"]["units"]), (12, 6))
+        self.assertEqual([o["po"] for o in r["orders"]], ["last", "leap", "first"])
+        self.assertEqual(r["matrix"]["dates"][0], day())
+        sku = self.c.get("/api/1/report?days=1&end=2024-02-29&sku=A-001").json()
+        self.assertEqual(sku["products"][0]["stats"]["units"], 4)
+        self.assertEqual(sku["before"]["units"], 3)
+
+    def test_custom_date_limits(self):
+        limit = self.c.get("/api/session").json()["reportDays"]
+        self.assertEqual(limit, 90)
+        r = self.c.get(f"/api/1/report?days={limit}&end={day()}").raise_for_status().json()
+        self.assertEqual((r["start"], r["end"], len(r["daily"])), (day(-89), day(), 90))
+        for query in (
+            "days=0",
+            "days=91",
+            "days=2&end=2000-01-01",
+            "days=1&end=2024-02-30",
+            f"days=1&end={day(1)}",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(self.c.get("/api/1/report?" + query).status_code, 400)
+
     def test_cash_flow_and_versions(self):
         self.save(
             "orders",

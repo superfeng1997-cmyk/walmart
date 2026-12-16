@@ -31,6 +31,7 @@ from .metrics import report
 WEB = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "harbor_session"
 HOURS = 12
+REPORT_DAYS = 90
 gate = Lock()
 attempts = defaultdict(deque)
 pending = {}
@@ -247,6 +248,7 @@ def session(req: Request, db=DB):
         user=dict(u),
         stores=stores,
         today=today().isoformat(),
+        reportDays=REPORT_DAYS,
         ai=bool(os.getenv("HARBOR_MODEL")),
         specs={
             k: dict(label=v[0], fields=v[1], keys=v[2], sample=v[3], notes=v[4])
@@ -410,8 +412,10 @@ def task(sid: int, b: Task, db=DB, u=USER):
 
 def span(end, days):
     stop = date.fromisoformat(iso(end)) if end else today() - timedelta(days=1)
-    if not 1 <= days <= 90:
-        raise Invalid("分析周期为 1 至 90 天")
+    if not 1 <= days <= REPORT_DAYS:
+        raise Invalid(f"分析周期为 1 至 {REPORT_DAYS} 天")
+    if (stop - timedelta(days=days - 1)).year < 2000:
+        raise Invalid("开始日期不能早于 2000-01-01")
     return stop
 
 
