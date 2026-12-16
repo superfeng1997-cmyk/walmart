@@ -146,6 +146,7 @@ def build(target):
         "daily.js",
         "codex.js",
         "connections.js",
+        "phone-setup.js",
         "ad-periods.js",
         "reports.js",
         "brief.js",

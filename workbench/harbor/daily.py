@@ -12,8 +12,8 @@ from .marketplace import Marketplace
 DEMO_GROUPS = {item[0]: item[1] for item in CATALOG}
 
 
-def capture(db, sid, history=False):
-    """Refresh complete dates independently. Retain the last good snapshot on failure."""
+def fetch_snapshot(sid, history=False):
+    """Fetch aggregate quantities. The caller chooses whether to persist the snapshot."""
     now = today()
     stop = now - timedelta(days=1) if history else now
     size = 15 if history else 1
@@ -31,11 +31,20 @@ def capture(db, sid, history=False):
             counts[r["day"]][r["sku"]] += r["units"]
     if today() != now:
         raise Invalid("中部时间已跨日，请重新刷新")
+    return now, captured, counts
+
+
+def capture(db, sid, history=False):
+    """Refresh complete dates independently. Retain the last good snapshot on failure."""
+    now, captured, counts = fetch_snapshot(sid, history)
     db.executemany(
         """INSERT INTO sales_cache VALUES(?,?,?,?)
         ON CONFLICT(store,day) DO UPDATE SET at=excluded.at,counts=excluded.counts
         WHERE sales_cache.at<=excluded.at""",
-        [(sid, d, captured, json.dumps(counts[d], ensure_ascii=False)) for d in days],
+        [
+            (sid, d, captured, json.dumps(values, ensure_ascii=False))
+            for d, values in counts.items()
+        ],
     )
     db.execute(
         "DELETE FROM sales_cache WHERE store=? AND day<?",
@@ -44,7 +53,7 @@ def capture(db, sid, history=False):
     db.commit()
 
 
-def daily_sales(db, store, source="local"):
+def daily_sales(db, store, source="local", *, transient=None):
     """A missing date is unknown. A present date with no units for a SKU is zero."""
     sid = store["id"]
     now = today()
@@ -70,9 +79,16 @@ def daily_sales(db, store, source="local"):
     daily = {}
     meta = {}
     if source == "api":
-        for d, at, counts in db.execute(
-            "SELECT day,at,counts FROM sales_cache WHERE store=? AND day BETWEEN ? AND ?", params
-        ):
+        snapshots = list(
+            db.execute(
+                "SELECT day,at,counts FROM sales_cache WHERE store=? AND day BETWEEN ? AND ?",
+                params,
+            )
+        )
+        for d, (at, counts) in (transient or {}).items():
+            if d in dates:
+                snapshots.append((d, at, json.dumps(counts)))
+        for d, at, counts in sorted(snapshots, key=lambda row: row[1]):
             # Yesterday's mid-day snapshot is not a full prior day.
             if d < dates[0] and datetime.fromisoformat(at).astimezone(CT).date().isoformat() <= d:
                 continue

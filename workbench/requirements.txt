@@ -6,3 +6,4 @@ cryptography>=51.0.1 ; sys_platform != 'darwin' or platform_machine != 'x86_64'
 pycryptodomex>=3.24.2 ; sys_platform == 'darwin' and platform_machine == 'x86_64'
 openpyxl>=3.1.5,<4
 defusedxml>=0.7.1,<1
+segno>=1.6.6,<2

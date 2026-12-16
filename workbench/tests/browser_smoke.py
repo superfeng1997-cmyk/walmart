@@ -170,12 +170,18 @@ def screen(page, url, offline=False, shots=None):
             "ai",
             "connections",
             "data",
+            "phone",
             "home",
         ]:
             if width < 1000:
                 click("menu")
             nav(k)
-            expect(page.locator("aside .nav")).to_have_count(10)
+            expect(page.locator("aside .nav")).to_have_count(11)
+            if k == "phone":
+                expect(page.locator("#phone-setup")).to_contain_text("首次连接")
+                expect(page.locator('[data-action="phone-enable"]')).to_have_count(
+                    0 if offline else 1
+                )
             expect(
                 page.locator(
                     "aside [data-v=users],aside [data-v=task],.notify,"

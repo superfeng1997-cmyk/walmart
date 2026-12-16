@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Harbor · 手机工作台",
+  "short_name": "Harbor",
+  "description": "在私有网络中查看沃尔玛美国站店铺数据",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fc",
+  "theme_color": "#f4f7fc",
+  "icons": [
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

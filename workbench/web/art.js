@@ -1,4 +1,6 @@
 const marks = {
+  phone: "M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2z M10 5h4 M11 19h2",
+  copy: "M9 8h10q2 0 2 2v9q0 2-2 2H9q-2 0-2-2v-9q0-2 2-2z M4 16H3V3h13v2",
   connections:
     "M4 7h5m4 0h7M4 17h9m4 0h3 M13 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
   shield: "M12 3 4 6v5c0 5 4 9 8 11 4-2 8-6 8-11V6z M8.5 12l2.3 2.4L16 9",

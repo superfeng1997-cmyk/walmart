@@ -52,6 +52,7 @@ const sections = [
     [
       ["connections", "API 与 AI 设置"],
       ["data", "数据中心"],
+      ["phone", "手机访问"],
     ],
   ],
 ];
@@ -148,6 +149,7 @@ async function api(path, body, streamSignal) {
 const path = (s) => store.id + "/" + s;
 const brand = `<div class="logo">${logo}<strong>Harbor</strong></div>`;
 function clearSession() {
+  phoneSetup.reset();
   reportFiles.reset();
   adAnalysis.clear();
   if (session?.user) storeSelection(null);
@@ -269,7 +271,7 @@ function paint() {
  ${isAdmin() ? `<button type="button" data-action="nav" data-v="connections" class="settings-link" aria-label="API 与 AI 设置" title="API 与 AI 设置">${icon("connections", 18)}<span>API 与 AI</span></button>` : ""}
  <button class="profile" data-action="profile"><b>${esc([...session.user.name][0].toUpperCase())}</b><span>${esc(session.user.name)}<small>${offline ? "离线演示" : "本机账号"}</small></span>${icon("down", 14)}</button>
  </div><div class="content"><div class="heading"><h1>${titles[page]}</h1>
- <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${adPeriods.active() ? pill(adPeriods.range(adPeriods.active()), "blue") : page === "adAnalysis" ? adAnalysis.actions() : !["home", "daily", "data", "connections"].includes(page) ? reportPeriod.button() : ""}
+ <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${adPeriods.active() ? pill(adPeriods.range(adPeriods.active()), "blue") : page === "adAnalysis" ? adAnalysis.actions() : !["home", "daily", "data", "connections", "phone"].includes(page) ? reportPeriod.button() : ""}
  ${["cube", "stock", "orders", "ads"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
  ${page === "data" ? btn("templates-all", "全部模板 ZIP", "download") + btn("report-catalog", "报表下载清单", "data") : ""}
  ${page === "ai" ? briefing.actions() : ""}
@@ -280,7 +282,7 @@ function paint() {
   const v = $("#view");
   if (
     !R.products.length &&
-    !["daily", "data", "connections", "ads", "adAnalysis", "ai"].includes(page)
+    !["daily", "data", "connections", "phone", "ads", "adAnalysis", "ai"].includes(page)
   ) {
     v.innerHTML = `<section class="panel first">${icon("shop", 40)}<h2>开始整理你的第一批商品</h2><p>这是独立的空白店铺。先导入商品目录，再按 SKU 匹配成本、订单和 WFS 库存。</p><div class="actions">${isAdmin() ? btn("nav", "API 与 AI 设置", "connections", "primary", "connections") : ""}${btn("nav", "打开数据中心", "data", "", "data")}</div></section>`;
     return;
@@ -295,6 +297,7 @@ function paint() {
     adAnalysis: adAnalysis.view,
     ai: brief,
     connections: integrations.view,
+    phone: phoneSetup.view,
     data: center,
   };
   v.innerHTML = views[page]();
@@ -1084,7 +1087,7 @@ async function inspect(batch, received) {
 function profile() {
   const options = offline
     ? hint("离线演示仅供查看。要使用自己的数据，请启动本地版。")
-    : btn("password", "修改密码", "edit") + btn("logout", "退出登录", "exit");
+    : btn("phone-menu", "手机访问", "phone") + btn("password", "修改密码", "edit") + btn("logout", "退出登录", "exit");
   const stop =
     !offline && session.canShutdown
       ? `<div class="service-control">${btn("shutdown", "退出工作台", "power")}<small>关闭网页后，工作台仍在后台运行。退出工作台会停止本机服务。</small></div>`
@@ -1131,6 +1134,7 @@ function newstore() {
   );
 }
 async function action(k, v) {
+  if (k.startsWith("phone-")) return phoneSetup.act(k, v);
   if (k.startsWith("report-")) return reportFiles.act(k, v);
   if (k.startsWith("analysis-")) return adAnalysis.act(k, v);
   if (k.startsWith("brief-")) return briefing.act(k, v);
@@ -1262,6 +1266,7 @@ async function action(k, v) {
   }
 }
 async function submitForm(form) {
+  if (form.getAttribute("id")?.startsWith("phone-")) return phoneSetup.submitForm(form);
   if (form.getAttribute("id")?.startsWith("analysis-")) return adAnalysis.submitForm(form);
   if (form.getAttribute("id")?.startsWith("brief-")) return briefing.submitForm(form);
   if (form.getAttribute("id")?.startsWith("connect-")) return integrations.submitForm(form);

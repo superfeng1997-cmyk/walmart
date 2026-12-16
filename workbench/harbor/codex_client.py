@@ -163,7 +163,7 @@ class Client:
                     "clientInfo": {
                         "name": "harbor_wfs",
                         "title": "Harbor WFS",
-                        "version": "1.11.0",
+                        "version": "1.12.0",
                     },
                     "capabilities": {"experimentalApi": True},
                 },

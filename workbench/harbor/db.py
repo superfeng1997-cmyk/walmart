@@ -80,6 +80,12 @@ def init():
           role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS sessions(
           hash TEXT PRIMARY KEY, user INTEGER REFERENCES users, expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS phone_devices(
+          id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, user INTEGER NOT NULL REFERENCES users,
+          label TEXT NOT NULL, network TEXT NOT NULL, stores TEXT NOT NULL,
+          paired INTEGER NOT NULL, expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS phone_startup(
+          user INTEGER PRIMARY KEY REFERENCES users, network TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS stores(
           id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, demo INTEGER NOT NULL DEFAULT 0,
           lead INTEGER DEFAULT 45, safety INTEGER DEFAULT 10, cycle INTEGER DEFAULT 15);

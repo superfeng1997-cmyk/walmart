@@ -20,6 +20,11 @@ def backup(folder):
         try:
             src.backup(dst)
             dst.execute("DELETE FROM sessions")
+            for table in ("phone_devices", "phone_startup"):
+                if dst.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+                ).fetchone():
+                    dst.execute(f"DELETE FROM {table}")
             dst.commit()
             dst.execute("VACUUM")
             if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":

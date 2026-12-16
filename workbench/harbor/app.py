@@ -17,8 +17,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictInt
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
@@ -31,6 +32,7 @@ from . import (
     connections,
     desktop,
     models,
+    phone_network,
     reports,
     subscriptions,
     templates,
@@ -42,6 +44,7 @@ from .demo import create_demo
 from .imports import SPECS, Invalid, apply, clean, iso, parse
 from .marketplace import Marketplace, ready
 from .metrics import report
+from .phone_access import PhoneAccess
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "harbor_session"
@@ -50,14 +53,17 @@ REPORT_DAYS = 90
 gate = Lock()
 attempts = defaultdict(deque)
 pending = {}
+phones = PhoneAccess()
 
 
 @asynccontextmanager
 async def lifespan(app):
     storage.init()
     try:
+        await run_in_threadpool(phones.resume)
         yield
     finally:
+        await run_in_threadpool(phones.stop)
         connections.clear()
 
 
@@ -85,7 +91,7 @@ async def protect(req: Request, call_next):
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'",
         }
     )
     return resp
@@ -230,6 +236,7 @@ def logout(req: Request, db=DB):
     owner = digest(req.cookies.get(COOKIE, ""))
     db.execute("DELETE FROM sessions WHERE hash=?", (owner,))
     db.commit()
+    phones.signed_out(owner)
     subscriptions.clear(owner)
     r = JSONResponse({"ok": True})
     r.delete_cookie(COOKIE)
@@ -249,6 +256,7 @@ def shutdown(b: Shutdown, req: Request, db=DB, u=ADMIN):
         raise Invalid("请确认退出工作台")
     db.execute("DELETE FROM sessions")
     db.commit()
+    phones.stop()
     # Ask our own launcher to exit only once the response has been sent. Uvicorn
     # drains active requests before lifespan cleanup releases temporary connections.
     res = JSONResponse({"ok": True}, background=BackgroundTask(stop))
@@ -326,8 +334,83 @@ def change(b: Change, db=DB, u=ADMIN):
         raise Invalid("原密码错误")
     db.execute("UPDATE users SET password=? WHERE id=?", (password(b.new), u["id"]))
     db.execute("DELETE FROM sessions WHERE user=?", (u["id"],))
+    db.execute("DELETE FROM phone_devices WHERE user=?", (u["id"],))
+    db.execute("DELETE FROM phone_startup WHERE user=?", (u["id"],))
     subscriptions.clear()
-    return issue(db, u["id"])
+    response = issue(db, u["id"])
+    phones.stop()
+    return response
+
+
+class PhoneEnable(Body):
+    remember: StrictBool = False
+
+
+class PhoneIssue(Body):
+    label: str = Field(min_length=1, max_length=32)
+    stores: list[StrictInt] = Field(min_length=1, max_length=100)
+
+
+class PhoneTicket(Body):
+    ticket: str = Field(pattern=r"^[0-9a-f]{20}$")
+
+
+class PhoneDevice(Body):
+    device: str = Field(pattern=r"^[0-9a-f]{24}$")
+
+
+class PhoneAI(PhoneDevice):
+    store: StrictInt
+    allow: StrictBool
+    confirm: StrictBool = False
+    provider: str = Field(default="", max_length=12)
+    name: str = Field(default="", max_length=150)
+    binding: str = Field(default="", max_length=32)
+
+
+@app.get("/api/phone/status")
+def phone_status(db=DB, u=ADMIN):
+    return phones.status(db, u["id"])
+
+
+@app.post("/api/phone/check")
+def check_phone(b: Body, u=ADMIN):
+    return {"url": phone_network.inspect().url}
+
+
+@app.post("/api/phone/enable")
+def enable_phone(b: PhoneEnable, db=DB, u=ADMIN):
+    phones.enable(db, u, b.remember)
+    return phones.status(db, u["id"])
+
+
+@app.post("/api/phone/stop")
+def stop_phone(b: Body, db=DB, u=ADMIN):
+    phones.stop(db)
+    return phones.status(db, u["id"])
+
+
+@app.post("/api/phone/issue")
+def issue_phone(b: PhoneIssue, db=DB, u=ADMIN):
+    return phones.issue(db, u, b.label, b.stores)
+
+
+@app.post("/api/phone/cancel")
+def cancel_phone(b: PhoneTicket, u=ADMIN):
+    phones.cancel(b.ticket)
+    return {"ok": True}
+
+
+@app.post("/api/phone/revoke")
+def revoke_phone(b: PhoneDevice, db=DB, u=ADMIN):
+    phones.revoke(db, b.device, u["id"])
+    return phones.status(db, u["id"])
+
+
+@app.post("/api/phone/ai")
+def phone_ai(b: PhoneAI, db=DB, u=ADMIN):
+    phones.allow_ai(db, u, b)
+    return phones.status(db, u["id"])
 
 
 def span(end, days):
@@ -592,6 +675,8 @@ def manage_marketplace(sid: int, b: MarketChange, db=DB, u=ADMIN):
                 )
             Marketplace(sid).test(account)
             connections.set_seller(sid, replace(account, verified=stamp()))
+        if b.action != "check":
+            phones.seller_changed(sid)
         return connection_status(store, u)
 
 
@@ -734,6 +819,8 @@ def manage_model(sid: int, b: ModelChange, db=DB, u=ADMIN):
             elif b.action == "enable":
                 subscriptions.release(sid, owner)
             connections.set_model(sid, replace(model, verified=stamp()))
+        if b.action != "check":
+            phones.model_changed(sid)
         return connection_status(store, u)
 
 
