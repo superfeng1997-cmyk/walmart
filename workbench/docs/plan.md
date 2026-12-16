@@ -55,6 +55,9 @@
 | POST /{店铺号}/connections/models | 读取本机或指定云服务商的模型列表 |
 | POST /{店铺号}/connections/model | 用固定语句测试模型并启用。可复测或停用 |
 | POST /{店铺号}/connections/download | 确认后由本机 Ollama 下载指定模型并返回进度 |
+| POST /{店铺号}/connections/codex/install | 确认后下载并校验固定版本的官方 Codex 组件，返回进度 |
+| POST /{店铺号}/connections/codex | 检查组件、发起或取消 ChatGPT 登录、读取当前账号提供的模型列表 |
+| GET /{店铺号}/connections/codex/authorize | 仅当前登录的管理员和匹配本店的授权流程可跳转到 OpenAI 官方页面。登录凭据由 Codex 管理 |
 | POST /{店铺号}/ad-goals | 按店铺保存 ACOS 目标和点击门槛。默认 3000 个基点及 20 次点击 |
 | POST /{店铺号}/ad-memory | `ad_memories` 按店铺和账号保存规则。使用版本号校验新增、编辑、停用、启用和删除操作。记忆内容不进入日志，操作不调用模型 |
 | POST /{店铺号}/ad-analysis | 通过 `memory_ids` 选择适用规则，服务端核对范围、启用状态和模型限制。首次解读返回 `answer` 与带签名的 `conversation`。追问沿用已选记忆、样本与分享范围，重新确认云端授权。每次重读报表与规则，带上首次解读和最近 3 轮问答 |

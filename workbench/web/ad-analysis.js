@@ -3,7 +3,12 @@
 // Only one source can be analyzed at a time. Archived reports own their date range.
 const adAnalysis = (() => {
   const { labels, dims } = adMetrics;
-  const providers = { ollama: "本机 Ollama", openai: "OpenAI", deepseek: "DeepSeek" };
+  const providers = {
+    ollama: "本机 Ollama",
+    codex: "ChatGPT · Codex",
+    openai: "OpenAI",
+    deepseek: "DeepSeek",
+  };
   const focusLabels = adMemory.focuses;
   let state = null;
   const clear = () => {
@@ -43,7 +48,8 @@ const adAnalysis = (() => {
       })),
     );
   }
-  const isCurrent = (s) => s === state && s.report === R && s.shop === store && page === "adAnalysis";
+  const isCurrent = (s) =>
+    s === state && s.report === R && s.shop === store && page === "adAnalysis";
   const range = (s) => (s.src.meta ? adPeriods.range(s.src.meta) : R.start + " 至 " + R.end);
   function clearTable() {
     filter = term = orderBy = "";
@@ -338,7 +344,8 @@ const adAnalysis = (() => {
   function view() {
     const s = current(),
       bar = sourceBar(s);
-    if (s.error) return bar + hint(esc(s.error) + " " + link("analysis-retry", "重新读取"), "amber");
+    if (s.error)
+      return bar + hint(esc(s.error) + " " + link("analysis-retry", "重新读取"), "amber");
     if (!s.data) return bar + noData("正在读取所选报表…");
     if (!s.data.items.length) return bar + empty(s);
     const warn = scopeWarning(s);
@@ -452,7 +459,7 @@ const adAnalysis = (() => {
     dialog(
       "启用 AI 广告分析",
       `<div class="stack"><p>离线演示可以筛查模拟广告、调整目标并导出结果。生成 AI 解读需要启动本地版。</p>
-    <p>在「API 与 AI 设置」为当前店铺启用本机 Ollama、OpenAI 或 DeepSeek。返回本页后，点击「生成 AI 解读」，即可在回答下方连续追问。</p>
+    <p>在「API 与 AI 设置」为当前店铺启用 ChatGPT 订阅、本机 Ollama、OpenAI API 或 DeepSeek。返回本页后，点击「生成 AI 解读」，即可在回答下方连续追问。</p>
       ${btn("analysis-settings", "查看模型设置", "connections", "primary")}</div>`,
     );
   }
@@ -550,7 +557,7 @@ const adAnalysis = (() => {
       ${field("补充问题（可选）", "question", "", "text", 'maxlength="300" placeholder="例如，哪些投放需要等归因窗口结束再判断？"')}
       <small>${cloud ? "将发送给 " + provider : "仅发送给本机 Ollama"}的数据包括原始问题、日期范围、归因窗口、分析目标、该来源合计和样本指标。默认用临时编号代替投放标识。请勿在问题中填写敏感信息。</small>
       ${share ? `<label class="check"><input name="share_terms" type="checkbox">附带所选维度的投放词、搜索词或匹配方式原文，用于分析词义</label>` : ""}
-      ${cloud ? `<label class="check"><input name="confirm_cloud" type="checkbox" required>同意本次向 ${provider} 发送上述数据${R.adMemory.items.length ? "及勾选的记忆原文" : ""}，并承担可能的 API 费用</label>` : ""}
+      ${cloud ? `<label class="check"><input name="confirm_cloud" type="checkbox" required>同意本次向 ${provider} 发送上述数据${R.adMemory.items.length ? "及勾选的记忆原文" : ""}，${m.provider === "codex" ? "并使用 Codex 用量" : "并承担可能的 API 费用"}</label>` : ""}
       ${submit(cloud ? "发送给 " + provider : "使用本机模型分析")}
     </form>`,
       true,
@@ -601,7 +608,8 @@ const adAnalysis = (() => {
       toast(offline ? "已应用到本次演示" : "已保存本店的广告分析目标");
       return;
     }
-    if (form.id !== "analysis-ask" || !store.model || !s.pending) throw Error("请重新选择分析范围。");
+    if (form.id !== "analysis-ask" || !store.model || !s.pending)
+      throw Error("请重新选择分析范围。");
     const m = store.model,
       rows = s.pending,
       focus = f.get("focus"),
@@ -621,6 +629,7 @@ const adAnalysis = (() => {
       keys: rows.map((r) => r.key),
       provider: m.provider,
       name: m.name,
+      binding: m.binding,
       confirm_cloud: f.has("confirm_cloud"),
       memory_ids: f.has("use_memories") ? adMemory.ids(focus, m.provider) : [],
       share_terms: f.has("share_terms"),
@@ -710,7 +719,11 @@ const adAnalysis = (() => {
     $("#analysis-length").textContent = target.value.length + "/300";
   });
   document.addEventListener("change", ({ target: el }) => {
-    if (page !== "adAnalysis" || waiting || !["analysis-source", "analysis-dimension"].includes(el.id))
+    if (
+      page !== "adAnalysis" ||
+      waiting ||
+      !["analysis-source", "analysis-dimension"].includes(el.id)
+    )
       return;
     const s = current();
     if (el.id === "analysis-source") {

@@ -105,7 +105,7 @@ const adChat = (() => {
       </div>
       ${a.error ? `<div class="errorbox" role="alert">${esc(a.error)}</div>` : ""}
       <small class="am-local" role="status">确认后保存到本店，供下次解读使用。本次不发送给模型。</small>
-      ${cloud ? `<label class="check"><input type="checkbox" name="confirm_cloud" required ${a.sending || save ? "disabled" : ""}>同意本次向 ${esc(a.provider)} 发送追问、报表指标${memoryNotice}、首次解读和最近 3 轮问答${a.request.share_terms ? "（含所选词原文）" : ""}，并承担可能的 API 费用</label>` : ""}
+      ${cloud ? `<label class="check"><input type="checkbox" name="confirm_cloud" required ${a.sending || save ? "disabled" : ""}>同意本次向 ${esc(a.provider)} 发送追问、报表指标${memoryNotice}、首次解读和最近 3 轮问答${a.request.share_terms ? "（含所选词原文）" : ""}，${a.request.provider === "codex" ? "并使用 Codex 用量" : "并承担可能的 API 费用"}</label>` : ""}
       <small id="ac-notice">${cloud ? "请勿填写密钥。" : notice}对话仅留在当前页面，离开或切换分析范围前可下载保存。</small>
     </form>`;
   }
@@ -149,7 +149,11 @@ const adChat = (() => {
     const selection = window.getSelection();
     const el = $$(".aa-answer")[index];
     let text = raw;
-    if (selection?.rangeCount && el.contains(selection.anchorNode) && el.contains(selection.focusNode)) {
+    if (
+      selection?.rangeCount &&
+      el.contains(selection.anchorNode) &&
+      el.contains(selection.focusNode)
+    ) {
       const fragment = selection.getRangeAt(0).cloneContents();
       for (const button of fragment.querySelectorAll("[data-action=analysis-detail]")) {
         const alias = a.rows.findIndex((r) => r.id === Number(button.dataset.v));
@@ -172,7 +176,10 @@ const adChat = (() => {
     const latest = thread.lastElementChild;
     thread.scrollTop = Math.min(
       thread.scrollHeight - thread.clientHeight,
-      thread.scrollTop + latest.getBoundingClientRect().top - thread.getBoundingClientRect().top - 12,
+      thread.scrollTop +
+        latest.getBoundingClientRect().top -
+        thread.getBoundingClientRect().top -
+        12,
     );
     $("#analysis-question")?.focus({ preventScroll: true });
   }
@@ -184,7 +191,11 @@ const adChat = (() => {
     const confirmed = !!consent?.checked;
     if (consent) consent.checked = false;
     if (a.request && a.request.provider !== "ollama" && !confirmed)
-      throw Error("请确认本次追问的数据范围和云端费用。");
+      throw Error(
+        a.request.provider === "codex"
+          ? "请确认本次追问的数据范围和 Codex 用量。"
+          : "请确认本次追问的数据范围和云端费用。",
+      );
     a.sending = question;
     a.error = "";
     refresh();

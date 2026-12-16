@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
 
+from . import subscriptions
 from .imports import Invalid
 
 
@@ -36,6 +37,7 @@ class Model:
     key: str = ""
     verified: str = ""
     startup: bool = False
+    binding: str = ""
 
 
 @dataclass(frozen=True, repr=False)
@@ -57,6 +59,7 @@ _lock = Lock()
 
 
 def clear():
+    subscriptions.clear()
     with _lock:
         _sellers.clear()
         _models.clear()
@@ -76,7 +79,15 @@ def seller(sid: int) -> Seller | None:
 def model(sid: int) -> Model | None:
     with _lock:
         if sid in _models:
-            return _models[sid]
+            current = _models[sid]
+            if (
+                current
+                and current.provider == "codex"
+                and not subscriptions.attached(sid, current.binding)
+            ):
+                _models[sid] = None
+                return None
+            return current
     name = os.getenv("HARBOR_MODEL", "").strip()
     return Model("ollama", name, startup=True) if name else None
 
@@ -119,9 +130,11 @@ def protect_text(sid: int, text: str):
         raise Invalid("请先移除卖家凭据、广告授权信息或模型密钥。")
 
 
-def public_status(sid: int, admin: bool, demo: bool):
+def public_status(sid: int, admin: bool, demo: bool, owner=""):
     wm = None if demo else seller(sid)
     ai = model(sid)
+    if ai and ai.provider == "codex" and not subscriptions.matches(sid, owner, ai.binding):
+        ai = None
     ads = advertiser(sid) if admin and not demo else None
     return {
         "advertising": (
@@ -136,6 +149,7 @@ def public_status(sid: int, admin: bool, demo: bool):
                 "name": ai.name,
                 "verified": ai.verified,
                 "startup": ai.startup,
+                **({"binding": ai.binding} if ai.provider == "codex" else {}),
             }
             if ai and (admin or ai.provider == "ollama")
             else None

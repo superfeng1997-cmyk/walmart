@@ -6,10 +6,11 @@ from typing import Literal
 
 import httpx
 
+from . import subscriptions
 from .connections import Model, credential
 from .imports import Invalid
 
-Provider = Literal["ollama", "openai", "deepseek"]
+Provider = Literal["ollama", "openai", "deepseek", "codex"]
 BASES = {
     "ollama": "http://127.0.0.1:11434",
     "openai": "https://api.openai.com/v1",
@@ -121,6 +122,10 @@ def generate(model: Model, prompt: str, *, test=False):
                 },
             )
             answer = data["response"]
+        elif provider == "codex":
+            if key or not model.binding:
+                raise Invalid("请使用 ChatGPT 登录 Codex，不要填写 API Key。")
+            answer = subscriptions.generate(model.binding, name, prompt)
         elif provider == "openai":
             data = call(
                 provider,

@@ -196,7 +196,7 @@ def exercise(page, url, shots):
     )
 
 
-def main(run=exercise):
+def main(run=exercise, fixture=FIXTURE):
     parser = argparse.ArgumentParser()
     parser.add_argument("--chromium")
     parser.add_argument("--python", default=".venv/bin/python")
@@ -208,7 +208,7 @@ def main(run=exercise):
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=args.chromium)
         proc = subprocess.Popen(
-            [args.python, "-c", FIXTURE, str(port)],
+            [args.python, "-c", fixture, str(port)],
             cwd=ROOT,
             env=dict(
                 {k: v for k, v in os.environ.items() if not k.startswith(("WM_", "HARBOR_"))},

@@ -74,6 +74,7 @@ class Request(Goals):
     # Group identifiers stay on the local service. Never accept metrics or a prompt from the UI.
     keys: list[list[str]] = Field(min_length=1, max_length=12)
     provider: models.Provider
+    binding: str = Field(default="", max_length=32)
     name: str = Field(min_length=1, max_length=150)
     confirm_cloud: StrictBool = False
     share_terms: StrictBool = False
@@ -93,7 +94,7 @@ def _sign(sid, session_hash, model, body, turns):
     ).encode()
     # Reconnecting the same model name to another cloud account in a different
     # browser tab must not forward an existing conversation to that account.
-    signing_key = hmac.digest(_SIGNING_KEY, model.key.encode(), "sha256")
+    signing_key = hmac.digest(_SIGNING_KEY, (model.binding or model.key).encode(), "sha256")
     return hmac.digest(signing_key, encoded, "sha256").hex()
 
 

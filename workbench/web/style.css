@@ -2404,7 +2404,7 @@ dialog.period-dialog {
 }
 .service-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   background: #f1f4f9;
   padding: 4px;
   border-radius: 10px;
@@ -2436,6 +2436,105 @@ dialog.period-dialog {
 }
 .service-options input:focus-visible + span {
   outline: 2px solid #8aabff;
+}
+#ai-connection {
+  container-type: inline-size;
+}
+#codex-access {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+}
+.cdx-title,
+.cdx-links,
+.cdx-steps,
+.cdx-steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.cdx-title,
+.cdx-links {
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.cdx-title svg,
+.cdx-links strong {
+  color: #09765b;
+}
+.cdx-title span,
+.cdx-steps {
+  color: var(--muted);
+  font-size: 12px;
+}
+.cdx-title button,
+.cdx-links :nth-child(2) {
+  margin-left: auto;
+}
+.cdx-steps {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.cdx-steps li:not(:last-child) {
+  flex: 1;
+}
+.cdx-steps li:not(:last-child)::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--border);
+}
+.cdx-steps b {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #eff3f9;
+  font-size: 11px;
+}
+.cdx-steps .current {
+  color: var(--blue);
+  font-weight: 600;
+}
+.cdx-steps .current b {
+  background: var(--blue);
+  color: white;
+}
+.cdx-steps .done b {
+  color: #09765b;
+  background: #e0f7ee;
+}
+.cdx-box {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #f6f8fc;
+  font-size: 14px;
+  display: grid;
+  gap: 5px;
+}
+.cdx-links a {
+  color: var(--blue);
+}
+@container (max-width: 409px) {
+  .service-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cdx-steps,
+  .cdx-steps li {
+    gap: 4px;
+  }
+}
+@container (max-width: 284px) {
+  .cdx-steps li {
+    flex-direction: column;
+    flex: 1;
+  }
+  .cdx-steps li:not(:last-child)::after {
+    display: none;
+  }
 }
 .service-host,
 .connection-safety {

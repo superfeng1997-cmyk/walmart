@@ -4,6 +4,7 @@
 const integrations = (() => {
   const services = {
     ollama: ["本机 Ollama", "127.0.0.1:11434", "例如 qwen2.5:3b"],
+    codex: ["ChatGPT 订阅"],
     openai: ["OpenAI", "api.openai.com", "填写支持 Responses API 的模型 ID"],
     deepseek: ["DeepSeek", "api.deepseek.com", "填写支持对话的模型 ID"],
   };
@@ -49,7 +50,9 @@ const integrations = (() => {
     </div>`;
   }
   const edit = (label, body, current) =>
-    current ? `<details class="connection-edit"><summary>${label}</summary>${body}</details>` : body;
+    current
+      ? `<details class="connection-edit"><summary>${label}</summary>${body}</details>`
+      : body;
   function marketCard() {
     const blocked = locked();
     const body = `<form id="connect-marketplace" class="connect-form" method="post" autocomplete="off">
@@ -72,6 +75,7 @@ const integrations = (() => {
     </section>`;
   }
   function modelFields(provider) {
+    if (provider === "codex") return chatgptAccess.fields() + note("model-feedback");
     const [label, host, example] = services[provider],
       local = provider === "ollama",
       reuse = provider === store.model?.provider;
@@ -102,10 +106,12 @@ const integrations = (() => {
           ? pill("已配置", "blue")
           : pill("未启用");
     const form = `<form id="connect-model" method="post" class="connect-form" autocomplete="off">
-        <div role="radiogroup" aria-label="AI 服务" class="service-options">${Object.entries(services)
+        <div role="radiogroup" aria-label="AI 服务" class="service-options">${Object.entries(
+          services,
+        )
           .map(
             ([key, [label]]) =>
-              `<label><input type="radio" name="provider" value="${key}" ${provider === key ? "checked" : ""}><span>${label}</span></label>`,
+              `<label><input type="radio" name="provider" value="${key}" ${provider === key ? "checked" : ""}><span>${key === "openai" ? "OpenAI API" : label}</span></label>`,
           )
           .join("")}
         </div>
@@ -166,7 +172,7 @@ const integrations = (() => {
       ${hint(message + (offline ? " " + link("connect-guide", "如何启动本地版") : ""), offline || store.demo ? "amber" : "")}
       ${adsCard()}
       <div class="connection-grid">${marketCard()}${modelCard()}</div>
-      <div class="connection-safety">${icon("shield", 17)}<span>网页填写的密钥仅保存在本机服务内存中。退出登录不会断开，停止程序后清除。请勿将密钥写入报表或发到聊天中。</span></div>
+      <div class="connection-safety">${icon("shield", 17)}<span>退出工作台会结束本次 ChatGPT 授权。手填密钥仅保存在本机服务内存中，停止程序后清除。请勿将密钥写入报表或发到聊天中。</span></div>
     </div>`;
   }
   function guide(topic) {
@@ -180,8 +186,9 @@ const integrations = (() => {
     if (topic === "marketplace") text = market;
     else if (topic === "advertising") text = ads;
     else if (topic === "ollama") text = local;
+    else if (topic === "codex") text = chatgptAccess.guide;
     else if (topic === "openai" || topic === "deepseek") text = cloud;
-    else text = ads + market + local + cloud;
+    else text = ads + market + chatgptAccess.guide + local + cloud;
     dialog(
       title,
       `<div class="stack guide-text">${offline ? launch : ""}${text}${hint("网页输入的连接信息仅进入本机服务内存。启动参数和环境变量仍可用，重启后会按启动配置重新读取。")}</div>`,
@@ -212,16 +219,17 @@ const integrations = (() => {
     const controller = new AbortController();
     const info = $("#pull-status"),
       cancel = $("#pull-cancel");
-    const name = form.elements.name.value;
+    const codex = form.dataset.codex === "true";
+    const name = form.elements.name?.value;
     cancel.onclick = () => controller.abort();
     cancel.hidden = false;
-    info.textContent = "正在请求本机 Ollama 下载模型…";
-    form.elements.name.disabled = true;
+    info.textContent = codex ? "正在下载官方 Codex 组件…" : "正在请求本机 Ollama 下载模型…";
+    if (!codex) form.elements.name.disabled = true;
     form.elements.confirm_download.disabled = true;
     $("#modal .errorbox").textContent = "";
     try {
       const response = await api(
-        path("connections/download"),
+        path(codex ? "connections/codex/install" : "connections/download"),
         { name, confirm_download: form.elements.confirm_download.checked },
         controller.signal,
       );
@@ -243,20 +251,32 @@ const integrations = (() => {
           if (ev.status === "progress")
             info.textContent = `正在下载当前文件 · ${Math.floor((100 * ev.done) / ev.total)}%`;
           if (ev.status === "preparing") info.textContent = "正在准备或校验模型文件…";
+          if (ev.status === "verifying") info.textContent = "正在核对 Codex 下载包和程序文件…";
         }
       }
-      if (!success) throw Error("未确认下载完成，请读取本地模型列表核对。");
+      if (!success)
+        throw Error(
+          codex ? "未确认组件安装完成，请检查网络。" : "未确认下载完成，请读取本地模型列表核对。",
+        );
       modal.close();
+      if (codex) {
+        toast("Codex 组件已安装，可以使用 ChatGPT 登录");
+        return chatgptAccess.act("status");
+      }
       $("#connect-model [name=name]").value = name;
       feedback("model-feedback", "已下载 " + name + "。点击「测试并启用」完成连接。");
     } catch (err) {
       info.textContent = "";
       if (controller.signal.aborted)
-        throw Error("已停止等待，Ollama 可能仍在下载。请稍后读取模型列表核对。");
+        throw Error(
+          codex
+            ? "已停止接收下载进度，请重新检查组件状态。"
+            : "已停止等待，Ollama 可能仍在下载。请稍后读取模型列表核对。",
+        );
       throw err;
     } finally {
       cancel.hidden = true;
-      form.elements.name.disabled = false;
+      if (!codex) form.elements.name.disabled = false;
       form.elements.confirm_download.disabled = false;
     }
   }
@@ -314,15 +334,20 @@ const integrations = (() => {
       : wm
         ? "Walmart Marketplace"
         : services[item.provider][0] + " · " + item.name;
-    const message = off
-      ? "仅停止当前店铺使用该连接。已导入的数据和本地模型文件会保留，服务商端的密钥不会被撤销。" +
-        (item.startup ? "下次启动会重新读取启动配置。" : "")
-      : ads
-        ? "只读取最新可用报表日期，不导入广告表现。"
-        : wm
-          ? "将重新向沃尔玛请求授权令牌，不拉取业务数据。"
-          : "将向当前模型发送固定测试语句，不包含店铺数据。" +
-            (cloud ? "此次请求可能产生 API 费用。" : "");
+    const message =
+      item.provider === "codex"
+        ? off
+          ? "结束当前店铺的 Codex 登录。店铺数据和本店记忆都会保留，下次使用需重新授权。"
+          : "将向 Codex 发送「请只回复 OK。」并使用当前账户的 Codex 用量，测试不含店铺数据。"
+        : off
+          ? "仅停止当前店铺使用该连接。已导入的数据和本地模型文件会保留，服务商端的密钥不会被撤销。" +
+            (item.startup ? "下次启动会重新读取启动配置。" : "")
+          : ads
+            ? "只读取最新可用报表日期，不导入广告表现。"
+            : wm
+              ? "将重新向沃尔玛请求授权令牌，不拉取业务数据。"
+              : "将向当前模型发送固定测试语句，不包含店铺数据。" +
+                (cloud ? "此次请求可能产生 API 费用。" : "");
     dialog(
       off ? "停止连接" : "重新测试",
       `<form id="connect-change" class="stack" data-kind="${kind}" data-change="${action}">
@@ -355,7 +380,8 @@ const integrations = (() => {
       } else {
         payload.provider = form.elements.provider.value;
         payload.name = form.elements.name.value;
-        payload.api_key = form.elements.api_key?.value || "";
+        if (payload.provider === "codex") payload.binding = chatgptAccess.binding();
+        else payload.api_key = form.elements.api_key?.value || "";
         payload.confirm_cost = !!form.elements.confirm_cost?.checked;
       }
       for (const input of form.querySelectorAll("input[type=password]")) input.value = "";
@@ -365,6 +391,7 @@ const integrations = (() => {
       payload.name = store.model.name;
       payload.confirm_cost = true;
     }
+    if (existing && kind === "model" && store.model?.binding) payload.binding = store.model.binding;
     const output = ads ? "ads-feedback" : wm ? "market-feedback" : "model-feedback";
     const current = store;
     if (!existing)
@@ -413,6 +440,7 @@ const integrations = (() => {
   function act(k, v) {
     if (!isAdmin()) return;
     if (k === "connect-guide") return guide(v);
+    if (k.startsWith("connect-codex-")) return chatgptAccess.act(k.slice("connect-codex-".length));
     if (k === "connect-advertiser" && store.advertising)
       return dialog(
         "核验广告主",
@@ -438,7 +466,7 @@ const integrations = (() => {
         cloud
           ? `<small>默认发送问题原文、日期和全店汇总，不发送订单行与买家资料。请勿在问题中填写敏感信息。</small>
         <label class="check"><input type="checkbox" name="details">附上销售额前 40 个商品的销售、利润、广告和库存指标，使用临时编号代替 SKU</label>
-        <label class="check"><input type="checkbox" name="confirm_cloud" required>同意本次向 ${services[m.provider][0]} 发送上述数据并承担可能的 API 费用</label>`
+        <label class="check"><input type="checkbox" name="confirm_cloud" required>同意本次向 ${m.provider === "codex" ? "OpenAI 发送上述数据并使用 Codex 用量" : services[m.provider][0] + " 发送上述数据并承担可能的 API 费用"}</label>`
           : "<small>仅请求本机 Ollama，使用本店当期汇总与销售额前 40 个 SKU 的指标。</small>"
       }
       ${submit(cloud ? "发送给 " + services[m.provider][0] : "向本机模型提问")}
@@ -452,6 +480,7 @@ const integrations = (() => {
       question: form.elements.question.value,
       provider: m.provider,
       name: m.name,
+      binding: m.binding,
       confirm_cloud: !!form.elements.confirm_cloud?.checked,
       details: !!form.elements.details?.checked,
     };
@@ -462,6 +491,8 @@ const integrations = (() => {
     if (el.closest("#connect-model") && el.name === "provider")
       $("#model-fields").innerHTML = modelFields(el.value);
     if (el.name === "discovered" && el.value) $("#connect-model [name=name]").value = el.value;
+    if (el.closest("#codex-access") && el.name === "name")
+      el.form.elements.confirm_cost.checked = false;
     if (el.closest("#ask") && el.name === "details") el.form.elements.confirm_cloud.checked = false;
   });
   document.addEventListener("input", ({ target: el }) => {

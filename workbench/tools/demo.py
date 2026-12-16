@@ -144,6 +144,7 @@ def build(target):
     for name in (
         "period.js",
         "daily.js",
+        "codex.js",
         "connections.js",
         "ad-periods.js",
         "reports.js",

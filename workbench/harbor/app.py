@@ -15,7 +15,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -26,10 +26,12 @@ from . import (
     ad_periods,
     advertising,
     briefing,
+    codex_install,
     connections,
     desktop,
     models,
     reports,
+    subscriptions,
     templates,
 )
 from . import db as storage
@@ -126,7 +128,7 @@ def digest(token):
 
 def signed_in(db, req):
     return db.execute(
-        """SELECT u.id,u.name,u.role FROM users u JOIN sessions s ON s.user=u.id
+        """SELECT u.id,u.name,u.role,s.expires FROM users u JOIN sessions s ON s.user=u.id
                        WHERE hash=? AND expires>? AND u.active=1 AND u.role='admin'""",
         (digest(req.cookies.get(COOKIE, "")), time.time()),
     ).fetchone()
@@ -136,7 +138,7 @@ def current(req: Request, db=DB):
     u = signed_in(db, req)
     if not u:
         raise HTTPException(401, "请重新登录")
-    return dict(u)
+    return dict(u, _session=digest(req.cookies[COOKIE]))
 
 
 # Only the original local administrator can authenticate. Legacy accounts are retained on disk.
@@ -224,8 +226,10 @@ def login(b: Login, req: Request, db=DB):
 
 @app.post("/api/logout")
 def logout(req: Request, db=DB):
-    db.execute("DELETE FROM sessions WHERE hash=?", (digest(req.cookies.get(COOKIE, "")),))
+    owner = digest(req.cookies.get(COOKIE, ""))
+    db.execute("DELETE FROM sessions WHERE hash=?", (owner,))
     db.commit()
+    subscriptions.clear(owner)
     r = JSONResponse({"ok": True})
     r.delete_cookie(COOKIE)
     return r
@@ -237,10 +241,11 @@ def session(req: Request, db=DB):
     if not u:
         return {"setup": not bool(db.execute("SELECT 1 FROM users").fetchone())}
     stores = rows(db, "SELECT * FROM stores ORDER BY id")
+    actor = dict(u, _session=digest(req.cookies[COOKIE]))
     for s in stores:
-        s.update(connection_status(s, u))
+        s.update(connection_status(s, actor))
     return dict(
-        user=dict(u),
+        user={k: u[k] for k in ("id", "name", "role")},
         stores=stores,
         today=today().isoformat(),
         reportDays=REPORT_DAYS,
@@ -299,6 +304,7 @@ def change(b: Change, db=DB, u=ADMIN):
         raise Invalid("原密码错误")
     db.execute("UPDATE users SET password=? WHERE id=?", (password(b.new), u["id"]))
     db.execute("DELETE FROM sessions WHERE user=?", (u["id"],))
+    subscriptions.clear()
     return issue(db, u["id"])
 
 
@@ -519,7 +525,7 @@ def connection_status(store, user):
     sid = store["id"]
     return dict(
         ready=not store["demo"] and ready(sid),
-        **connections.public_status(sid, user["role"] == "admin", store["demo"]),
+        **connections.public_status(sid, user["role"] == "admin", store["demo"], user["_session"]),
     )
 
 
@@ -606,25 +612,88 @@ def manage_advertising(sid: int, b: AdvertisingChange, db=DB, u=ADMIN):
         return connection_status(store, u)
 
 
+class CodexAction(Body):
+    action: Literal["status", "login", "cancel", "refresh"]
+    binding: str = Field(default="", max_length=32)
+
+
+@app.post("/api/{sid}/connections/codex")
+def manage_subscription(sid: int, b: CodexAction, db=DB, u=ADMIN):
+    get_store(db, sid)
+    owner = u["_session"]
+    with exclusive(model_locks[sid]):
+        if b.action == "login":
+            subscriptions.start(sid, owner, u["expires"])
+            if not db.execute(
+                "SELECT 1 FROM sessions WHERE hash=? AND expires>?", (owner, time.time())
+            ).fetchone():
+                subscriptions.release(sid, owner)
+                raise HTTPException(401, "请重新登录")
+        elif b.action == "cancel":
+            subscriptions.require(sid, owner, b.binding)
+            current_model = connections.model(sid)
+            if current_model and current_model.binding == b.binding:
+                raise Invalid("请在当前模型中点击停用以结束登录。")
+            subscriptions.release(sid, owner)
+        elif b.action == "refresh":
+            subscriptions.require(sid, owner, b.binding)
+        return subscriptions.status(sid, owner, refresh=b.action == "refresh")
+
+
+@app.get("/api/{sid}/connections/codex/authorize")
+def authorize_subscription(sid: int, binding: str, db=DB, u=ADMIN):
+    get_store(db, sid)
+    with exclusive(model_locks[sid]):
+        return RedirectResponse(
+            subscriptions.login_url(sid, u["_session"], binding), status_code=303
+        )
+
+
+class InstallCodex(Body):
+    confirm_download: StrictBool
+
+
+@app.post("/api/{sid}/connections/codex/install")
+def install_subscription(sid: int, b: InstallCodex, db=DB, u=ADMIN):
+    get_store(db, sid)
+    if not b.confirm_download:
+        raise Invalid("请先确认下载官方 Codex 组件。")
+    return StreamingResponse(codex_install.install(), media_type="application/x-ndjson")
+
+
 class ModelChange(Body):
     action: Literal["enable", "check", "disconnect"]
     provider: models.Provider = "ollama"
     name: str = Field(default="", max_length=150)
     api_key: SecretStr = SecretStr("")
     confirm_cost: StrictBool = False
+    binding: str = Field(default="", max_length=32)
 
 
 @app.post("/api/{sid}/connections/model")
 def manage_model(sid: int, b: ModelChange, db=DB, u=ADMIN):
     store = get_store(db, sid)
+    owner = u["_session"]
     with exclusive(model_locks[sid]):
+        if b.provider == "codex" and b.api_key.get_secret_value():
+            raise Invalid("ChatGPT 订阅登录不接收 API Key。")
         if b.action == "disconnect":
+            active = connections.model(sid)
+            if active and active.provider == "codex" and b.binding != active.binding:
+                raise Invalid("模型设置已变更，请先刷新页面。")
+            subscriptions.release(sid, owner)
             connections.set_model(sid, None)
         else:
             if b.action == "check":
                 model = connections.model(sid)
                 if not model or (model.provider, model.name) != (b.provider, b.name):
                     raise Invalid("模型设置已变更，请先刷新页面。")
+                if b.provider == "codex":
+                    if model.binding != b.binding:
+                        raise Invalid("ChatGPT 连接已变更，请刷新页面。")
+                    subscriptions.require(sid, owner, b.binding)
+            elif b.provider == "codex":
+                model = subscriptions.choose(sid, owner, b.binding, b.name)
             else:
                 key = b.api_key.get_secret_value()
                 if b.provider != "ollama" and not key:
@@ -634,8 +703,14 @@ def manage_model(sid: int, b: ModelChange, db=DB, u=ADMIN):
                         key = active.key
                 model = models.config(b.provider, b.name, key)
             if model.provider != "ollama" and not b.confirm_cost:
+                if model.provider == "codex":
+                    raise Invalid("请先确认向 Codex 发送固定测试语句并使用套餐用量。")
                 raise Invalid("请先确认云端测试将发送固定测试语句，可能产生 API 费用。")
             models.generate(model, models.PROBE, test=True)
+            if model.provider == "codex":
+                subscriptions.activate(sid, owner, model.binding)
+            elif b.action == "enable":
+                subscriptions.release(sid, owner)
             connections.set_model(sid, replace(model, verified=stamp()))
         return connection_status(store, u)
 
@@ -649,6 +724,8 @@ class ListModels(Body):
 def available_models(sid: int, b: ListModels, db=DB, u=ADMIN):
     get_store(db, sid)
     key = b.api_key.get_secret_value()
+    if b.provider == "codex":
+        raise Invalid("请从 ChatGPT 订阅入口登录并读取模型。")
     if b.provider != "ollama" and not key:
         active = connections.model(sid)
         if not active or active.provider != b.provider:
@@ -675,6 +752,7 @@ class Ask(Body):
     end: str
     question: str = Field(max_length=300)
     provider: models.Provider = "ollama"
+    binding: str = Field(default="", max_length=32)
     name: str = ""
     confirm_cloud: StrictBool = False
     details: StrictBool = False
@@ -690,8 +768,10 @@ def ask(sid: int, b: Ask, db=DB, u=ADMIN):
         if model.provider != "ollama" and not b.confirm_cloud:
             raise Invalid("发送前请确认本次提问的云端数据范围。")
         expected = b.name or (model.name if b.provider == "ollama" else "")
-        if (b.provider, expected) != (model.provider, model.name):
+        if (b.provider, expected, b.binding) != (model.provider, model.name, model.binding):
             raise Invalid("模型设置已变更，请先刷新页面。")
+        if model.provider == "codex":
+            subscriptions.require(sid, u["_session"], b.binding)
         question = clean(b.question, 300)
         connections.protect_text(sid, question)
         result = report(db, s, span(b.end, b.days), b.days)
@@ -730,11 +810,19 @@ def analyze_ads(sid: int, b: ad_analysis.Request, req: Request, db=DB, u=ADMIN):
     with exclusive(model_locks[sid]):
         db.execute("BEGIN")
         model = connections.model(sid)
-        if not model or (b.provider, b.name) != (model.provider, model.name):
+        if not model or (b.provider, b.name, b.binding) != (
+            model.provider,
+            model.name,
+            model.binding,
+        ):
             raise Invalid("请先在「API 与 AI 设置」连接模型，或刷新已变更的设置。")
         if model.provider != "ollama" and not b.confirm_cloud:
+            if model.provider == "codex":
+                raise Invalid("请确认本次广告分析的数据范围和 Codex 用量。")
             raise Invalid("请确认本次广告分析的数据范围和云端费用。")
         session_hash = digest(req.cookies[COOKIE])
+        if model.provider == "codex":
+            subscriptions.require(sid, session_hash, b.binding)
         ad_analysis.validate_conversation(sid, session_hash, model, b)
         if b.revision != (revision(db, sid) or 0) or ad_analysis.goals(db, sid) != {
             "target_bp": b.target_bp,
