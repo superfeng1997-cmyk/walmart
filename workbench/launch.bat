@@ -1,14 +1,15 @@
 @echo off
-setlocal
-cd /d "%~dp0"
+setlocal DisableDelayedExpansion
+set "PYTHONUTF8=1"
+cd /d "%~dp0" || goto error
 if exist ".venv\Scripts\python.exe" goto deps
 where py >nul 2>&1
 if errorlevel 1 goto usepython
-py -3 -c "import sys; assert sys.version_info >= (3,11)" || goto needpython
+py -3 -c "import sys; sys.exit(sys.version_info < (3,11))" || goto usepython
 py -3 -m venv .venv || goto error
 goto deps
 :usepython
-python -c "import sys; assert sys.version_info >= (3,11)" || goto needpython
+python -c "import sys; sys.exit(sys.version_info < (3,11))" || goto needpython
 python -m venv .venv || goto error
 :deps
 fc /b requirements.lock .venv\harbor-installed.lock >nul 2>&1
@@ -20,7 +21,7 @@ copy /y requirements.lock .venv\harbor-installed.lock >nul
 if errorlevel 1 goto error
 exit /b 0
 :needpython
-echo Please install Python 3.12 from python.org and enable the Python launcher.
+echo Please install standard Python 3.11-3.14 from python.org and enable the Python launcher.
 :error
 pause
 exit /b 1

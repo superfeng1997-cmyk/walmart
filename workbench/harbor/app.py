@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -27,6 +27,7 @@ from . import (
     advertising,
     briefing,
     connections,
+    desktop,
     models,
     reports,
     templates,
@@ -752,6 +753,11 @@ def analyze_ads(sid: int, b: ad_analysis.Request, req: Request, db=DB, u=ADMIN):
             "answer": answer,
             "conversation": ad_analysis.continue_conversation(sid, session_hash, model, b, answer),
         }
+
+
+@app.head("/")
+def desktop_probe():
+    return Response(status_code=204, headers={"X-Harbor-Instance": desktop.instance_id()})
 
 
 @app.get("/")

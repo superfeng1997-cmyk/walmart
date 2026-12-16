@@ -1,22 +1,53 @@
 """Read-only Walmart Connect Sponsored Search partner checks. No reporting jobs or writes."""
 
 import base64
+import platform
 import re
+import sys
 import time
 from dataclasses import replace
 from datetime import date
 from uuid import uuid4
 
 import httpx
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from .connections import Advertiser, credential
 from .db import stamp
 from .imports import Invalid
 
 ROOT = "https://developer.api.walmart.com/api-proxy/service/WPA/Api/v1/"
+INTEL_MAC = sys.platform == "darwin" and platform.machine() == "x86_64"
+
+
+def _signer(pem):
+    """Use the provider shipped for this interpreter. Both sign RSA PKCS#1 v1.5 / SHA-256."""
+    unreadable = "无法读取私钥。请使用与登记公钥对应的未加密 RSA 私钥 PEM 文件。"
+    weak = "请使用至少 2048 位的 RSA 签名私钥。"
+    if INTEL_MAC:
+        # cryptography no longer publishes wheels for macOS x86_64.
+        from Cryptodome.Hash import SHA256
+        from Cryptodome.PublicKey import RSA
+        from Cryptodome.Signature import pkcs1_15
+
+        try:
+            key = RSA.import_key(pem.strip().encode("ascii"))
+        except (ValueError, TypeError, IndexError):
+            raise Invalid(unreadable) from None
+        if not key.has_private() or key.size_in_bits() < 2048:
+            raise Invalid(weak)
+        return lambda message: pkcs1_15.new(key).sign(SHA256.new(message))
+
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    try:
+        key = serialization.load_pem_private_key(pem.strip().encode("ascii"), password=None)
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        raise Invalid(unreadable) from None
+    if not isinstance(key, rsa.RSAPrivateKey) or key.key_size < 2048:
+        raise Invalid(weak)
+    return lambda message: key.sign(message, padding.PKCS1v15(), hashes.SHA256())
 
 
 def account(advertiser_id, consumer_id, token, version, pem):
@@ -34,19 +65,13 @@ def account(advertiser_id, consumer_id, token, version, pem):
         raise Invalid("请填写 Walmart Connect 的 Bearer Token。")
     if not 100 <= len(pem) <= 32768 or not pem.strip().startswith("-----BEGIN "):
         raise Invalid("请选择 PEM 格式的 RSA 私钥文件。")
-    try:
-        key = serialization.load_pem_private_key(pem.strip().encode("ascii"), password=None)
-    except (ValueError, TypeError, UnsupportedAlgorithm):
-        raise Invalid("无法读取私钥。请使用与登记公钥对应的未加密 RSA 私钥 PEM 文件。") from None
-    if not isinstance(key, rsa.RSAPrivateKey) or key.key_size < 2048:
-        raise Invalid("请使用至少 2048 位的 RSA 签名私钥。")
-    return Advertiser(advertiser_id, consumer_id, value, version, key)
+    return Advertiser(advertiser_id, consumer_id, value, version, _signer(pem))
 
 
 def headers(auth):
     ts = str(time.time_ns() // 1_000_000)
     message = f"{auth.consumer_id}\n{ts}\n{auth.version}\n".encode("ascii")
-    signed = auth.signing_key.sign(message, padding.PKCS1v15(), hashes.SHA256())
+    signed = auth.sign(message)
     return {
         "Accept": "application/json",
         "Authorization": "Bearer " + auth.token,
@@ -76,7 +101,7 @@ def read(auth, *, campaigns=False):
         raise Invalid("无法连接 Walmart Connect，请检查网络后重试。") from None
     except Invalid:
         raise
-    except (ValueError, TypeError, UnsupportedAlgorithm):
+    except (ValueError, TypeError):
         raise Invalid("未收到可识别的广告响应，请核对签名设置和账号权限。") from None
 
 

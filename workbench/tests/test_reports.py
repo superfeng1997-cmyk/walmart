@@ -12,10 +12,9 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import httpx
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
+from rsa_fixture import key_pair
 
 from harbor import advertising, connections, db
 from harbor.app import app, pending
@@ -496,12 +495,8 @@ class Reports(unittest.TestCase):
         self.upload("ads", ADS, status=401)
 
     def test_advertising_signature_status_and_secrecy(self):
-        signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        pem = signing_key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        ).decode()
+        pem_bytes, verify = key_pair()
+        pem = pem_bytes.decode()
         consumer = secrets.token_hex()
         token = secrets.token_urlsafe(64)
         batch = dict(
@@ -521,11 +516,9 @@ class Reports(unittest.TestCase):
             self.assertEqual(req.headers["wm_consumer.id"], consumer)
             self.assertEqual(req.headers["wm_sec.key_version"], "2")
             ts = req.headers["wm_consumer.intimestamp"]
-            signing_key.public_key().verify(
+            verify(
                 base64.b64decode(req.headers["wm_sec.auth_signature"]),
                 f"{consumer}\n{ts}\n2\n".encode(),
-                padding.PKCS1v15(),
-                hashes.SHA256(),
             )
             self.assertNotIn(token, str(req.url))
             self.assertNotIn(pem, str(req.headers))

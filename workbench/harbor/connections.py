@@ -1,6 +1,7 @@
 """Process-only, per-store connections. Only public_status may be sent to a browser."""
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
 
@@ -43,7 +44,7 @@ class Advertiser:
     consumer_id: str
     token: str
     version: str
-    signing_key: object
+    sign: Callable[[bytes], bytes]
     verified: str = ""
     latest: str = ""
 

@@ -5,6 +5,8 @@ walmart工作
 
 [本地启动与使用说明](workbench/README.md) · [连接 Walmart 与 AI 模型](workbench/docs/connections.md) · [产品方案](workbench/docs/plan.md) · [报表指南](workbench/docs/data.md)
 
+**1.9 · 从桌面启动**　Mac 支持 Apple 芯片和 Intel 处理器。安装 Python 并解压后，Mac 双击 `launch.command`，Windows 双击 `launch.bat`。首次成功运行会在桌面生成「Harbor 工作台」，以后双击图标即可打开。[安装和重建快捷方式](workbench/README.md#桌面快捷方式)
+
 **1.8 · AI 广告分析的本店记忆**　在追问框中输入“请记住新品前 14 天先观察”，或从问答里点「记住这条」「存为记忆」。确认保存后，下次生成解读会自动带入适用的规则。可按店铺管理、限定分析重点、指定仅限本机 Ollama 使用。[查看本店记忆](workbench/docs/ad-memory.png) · [发送范围与隐私](workbench/docs/connections.md#本店记忆) · [查看追问示例](workbench/docs/ad-chat.png)
 
 一个本机管理员账号可以切换多家店铺，分别管理商品、成本、库存和简报。升级时请先[备份原数据库](workbench/README.md#数据保存与恢复)，继续用原管理员账号登录。

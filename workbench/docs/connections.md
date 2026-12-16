@@ -1,8 +1,8 @@
-# Harbor 1.8 · 连接美国站与 AI 模型
+# Harbor 1.9 · 连接美国站与 AI 模型
 
 ## 从哪里进入
 
-解压完整本地版，在自己的电脑安装 [Python](https://www.python.org/downloads/) 3.11 或更高版本。Windows 双击 `launch.bat`。macOS 或 Linux 在程序目录运行 `sh launch.command`。首次启动需联网安装依赖，运行期间保持终端打开。
+安装 64 位标准版 [Python](https://www.python.org/downloads/) 3.11 至 3.14，将完整本地版解压到长期保留的目录。Windows 双击 `launch.bat`，Mac 双击 `launch.command`，Linux 在程序目录运行 `sh launch.command`。首次启动需联网安装依赖，运行期间保持终端打开。Mac 和 Windows 首次成功启动会自动创建「Harbor 工作台」桌面快捷方式。[重建图标和启动选项](../README.md#桌面快捷方式)
 
 用管理员账号登录，点顶部 **API 与 AI**，也可从 **管理 → API 与 AI 设置** 进入。先核对顶部店铺名。首次创建账号可取消勾选模拟店铺，直接建立真实店铺。如果已在模拟店铺，点「新建真实店铺后连接」。空白店铺可以直接测试授权。
 

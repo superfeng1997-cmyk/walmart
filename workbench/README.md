@@ -2,6 +2,8 @@
 
 面向经营 50–200 个 SKU、使用 WFS 履约的美国站卖家。一个本机账号可以管理多家店铺，每家店独立核算。中文操作界面，金额为 USD，业务日为美国中部时间（America/Chicago，含夏令时）。这是独立运营工具，非 Walmart 官方产品。
 
+**1.9 · 从桌面启动**　[安装本地版](#开始使用本地版)后，Mac 和 Windows 用户可双击桌面上的「Harbor 工作台」启动服务并打开浏览器。[查看快捷方式说明](#桌面快捷方式)
+
 ![含 64 个虚构商品的概览](docs/overview.png)
 
 ## 1.8 · 让 AI 记住你的广告判断标准
@@ -95,13 +97,30 @@
 
 ## 开始使用本地版
 
-1. 在运行电脑安装 [Python 3.12](https://www.python.org/downloads/)，建议 64 位标准版并包含 pip、venv。支持 Python 3.11 及以上，已在 Linux + 3.12 验证。首次启动需要联网从 PyPI 安装锁定的依赖。
-2. Windows 双击 `launch.bat`。macOS 或 Linux 在解压后的目录打开终端，运行 `sh launch.command`。脚本创建项目内的虚拟环境，按哈希校验依赖，并尝试打开浏览器。若浏览器没有打开，按终端显示的本机地址访问，默认端口 8765。
+1. 在自己的电脑安装 [Python 3.11 至 3.14](https://www.python.org/downloads/) 的 64 位标准版，建议使用 3.14。Mac 选 **macOS 64-bit universal2 installer**，兼容 Apple 芯片和 Intel。Windows 选 **Windows installer (64-bit)**，启用 Python 启动器或添加到 PATH。将安装包完整解压到长期保留的本机文件夹。
+2. Mac 双击 `launch.command`，Windows 双击 `launch.bat`。Linux 在程序目录运行 `sh launch.command`。首次启动需要联网安装经过哈希校验的依赖。启动成功后会打开默认浏览器，Mac 和 Windows 还会自动创建[桌面快捷方式](#桌面快捷方式)。如浏览器未打开，请访问终端显示的地址，默认是 `http://127.0.0.1:8765`。
 3. 首次运行自行创建管理员及至少 10 个字符的密码。可勾选生成模拟店铺，也可以直接创建空白店铺。模拟数据保存在独立店铺，不要向其中导入真实数据。请用密码管理器保管管理员密码，本地版没有邮件找回。
 4. 在「数据中心 → 新增店铺」创建真实业务空间。先导入商品目录，再导入订单、成本及 WFS 库存。首次建议选 3 个 SKU 核对，确认正确后再扩大范围。新增其他店铺后，可在顶部切换店铺。
-5. 运行时保持终端打开。按 Ctrl+C 停止。再次启动使用同一命令，数据保留在本机。若端口被占用，使用 `sh launch.command --port 8766` 或 `launch.bat --port 8766`。
+5. 使用期间保持终端窗口打开。关闭浏览器标签页后服务仍在运行。要停止服务，在启动它的终端按 **Ctrl+C**。下次双击桌面上的「Harbor 工作台」即可，店铺、广告目标和已保存的 AI 记忆仍在本机。
 
 **部署范围**　仅监听本机回环地址。请在受信任的电脑上使用，切勿把本地端口开放到公网。使用系统磁盘加密和独立系统账号保护本地数据。
+
+## 桌面快捷方式
+
+| 操作 | Mac | Windows |
+|---|---|---|
+| 首次启动 | 双击 `launch.command` | 双击 `launch.bat` |
+| 以后打开 | 双击桌面的「Harbor 工作台.app」 | 双击桌面的「Harbor 工作台」快捷方式 |
+| 重建快捷方式 | `sh launch.command --create-shortcut` | `.\launch.bat --create-shortcut` |
+| 改用其他端口 | `sh launch.command --port 8766` | `.\launch.bat --port 8766` |
+
+在包含启动脚本的文件夹里运行命令。Mac 可在访达中选择该文件夹，右键选「在文件夹位置新建终端窗口」。Windows 可右键选「在终端中打开」。首次在 Mac 运行时，如系统询问是否允许终端访问桌面，可允许写入以创建图标。若解压后双击没有执行权限，确认文件来源后在终端运行 `sh launch.command`。请保留系统安全检查。
+
+- **再次双击**会核对程序和数据目录，打开已运行的同一份工作台。若端口被其他程序占用，启动会提示更换端口。换端口前请先停止原来的工作台。
+- **图标丢失或移动程序文件夹**时，在目标目录执行上表的重建命令。使用自定义端口时加上 `--port 8766`。重建命令只安装快捷方式，随后双击图标启动。安装脚本会保留同名的其他文件。删除图标不会删除店铺数据，同一目录和端口下也不会反复自动创建。
+- **桌面受限**时，仍可通过原启动脚本使用工作台。Windows 使用系统自带的 Windows PowerShell 和系统桌面目录。Mac 的图标是本机生成的启动器，保留解压后的程序目录才能运行。快捷方式不含账号、密码、API 密钥或 AI 记忆，不会设置开机启动。
+- **特殊启动方式**可加 `--no-shortcut` 跳过此次创建。使用 `--no-browser`、`--connect` 或自定义 `HARBOR_DATA` 时也跳过自动创建。快捷方式仅保留程序位置和端口，临时指定的数据目录及环境变量不会复制过去。自定义数据目录请继续用原来的启动环境。
+- **兼容性验证**覆盖 macOS 12 的 arm64、x86_64 和 Windows x64 下 Python 3.11 至 3.14 的标准安装包、依赖关系与哈希。通用启动流程和浏览器回归在 Linux 完成。macOS 访达和 Windows 文件资源管理器的双击行为还需真机确认。
 
 ## 今天先看什么
 
@@ -153,7 +172,7 @@ python3 -m venv .venv
 
 运行 `python tests/browser_connections.py --chromium /usr/bin/chromium --python .venv/bin/python` 验证配置、授权、预览、下载、问答、切店与断开流程。测试模拟所有上游响应，无需真实密钥或模型文件。
 
-在安装了 Playwright 和 cryptography 的测试环境运行 `python tests/browser_reports.py --chromium /usr/bin/chromium --python .venv/bin/python`，验证个人简报、签名测试、核验广告主、原表匹配、独立分析和报表清单导出。
+在安装了 Playwright 及对应平台签名库的测试环境运行 `python tests/browser_reports.py --chromium /usr/bin/chromium --python .venv/bin/python`，验证个人简报、签名测试、核验广告主、原表匹配、独立分析和报表清单导出。Intel Mac 使用 pycryptodomex，其他平台使用 cryptography。
 
 运行 `python tests/browser_templates.py --chromium /usr/bin/chromium --python .venv/bin/python`，比较本地版、离线演示、打包模板与各个 CSV 文件，检查原样示例不会写入店铺。
 

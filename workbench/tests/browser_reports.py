@@ -4,9 +4,8 @@ import secrets
 from pathlib import Path
 
 from browser_connections import main
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 from playwright.sync_api import expect
+from rsa_fixture import key_pair
 
 
 def exercise(page, url, shots):
@@ -136,9 +135,7 @@ def exercise(page, url, shots):
     form.locator("[name=advertiser_id]").fill("12345678")
     form.locator("[name=consumer_id]").fill(secrets.token_hex(18))
     form.locator("[name=token]").fill(token)
-    pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-    )
+    pem, _ = key_pair()
     form.locator("input[type=file]").set_input_files(
         dict(name="temp.pem", mimeType="application/octet-stream", buffer=pem)
     )
