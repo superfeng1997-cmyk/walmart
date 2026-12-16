@@ -128,6 +128,9 @@ def init():
         CREATE TABLE IF NOT EXISTS item_links(
           store INTEGER, item TEXT, sku TEXT NOT NULL, PRIMARY KEY(store,item),
           FOREIGN KEY(store,sku) REFERENCES products);
+        CREATE TABLE IF NOT EXISTS ad_goals(
+          store INTEGER PRIMARY KEY REFERENCES stores, target_bp INTEGER NOT NULL,
+          min_clicks INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS brief_settings(
           store INTEGER REFERENCES stores, user INTEGER REFERENCES users,
           layout TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(store,user));

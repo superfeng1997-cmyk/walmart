@@ -46,6 +46,9 @@ def reply(self, req):
             return httpx.Response(401,text=req.headers.get("Authorization"))
         assert body["input"]==PROBE or "TABLE-3" not in body["input"]
         text="OK" if body["input"]==PROBE else "Cloud answer [P01]"
+        if "\n广告数据 " in body["input"]:
+            assert "private-campaign" not in body["input"] and "PRIVATE-SKU" not in body["input"]
+            text="[A01] 先核对归因窗口，确认库存后再复盘。<img onerror='alert(1)'>"
         return httpx.Response(200,json={"output":[{"type":"message","content":[
             {"type":"output_text","text":text}
         ]}]})
@@ -113,7 +116,8 @@ def exercise(page, url, shots):
     loc("#connect-model button[type=submit]").click()
     ai = loc("#ai-connection .active-connection")
     expect(ai).to_contain_text("test:1b")
-    ai.locator("[data-action=nav]").click()
+    expect(ai.locator("[data-v=adAnalysis]")).to_be_visible()
+    ai.locator("[data-v=ai]").click()
     loc("#ask input[name=question]").fill("我的库存如何？")
     loc("#ask [type=submit]").click()
     expect(loc(".answer")).to_have_text("Local answer")

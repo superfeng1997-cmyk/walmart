@@ -165,7 +165,7 @@ def screen(page, url, offline=False, shots=None):
             "cube",
             "stock",
             "orders",
-            "target",
+            "adAnalysis",
             "ads",
             "ai",
             "connections",

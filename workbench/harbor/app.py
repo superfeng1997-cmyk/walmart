@@ -20,7 +20,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ad_periods, advertising, briefing, connections, models, reports, templates
+from . import (
+    ad_analysis,
+    ad_periods,
+    advertising,
+    briefing,
+    connections,
+    models,
+    reports,
+    templates,
+)
 from . import db as storage
 from .daily import capture, daily_sales
 from .db import audit, daylist, rows, stamp, today
@@ -309,6 +318,9 @@ def get_report(sid: int, days: int = 14, end: str = "", sku: str = "", db=DB, u=
         data["matrix"] = daily_sales(db, s)
         data.update(
             brief=briefing.read(db, sid, u["id"], data["start"], data["end"]),
+            adRevision=revision(db, sid) or 0,
+            adGoals=ad_analysis.goals(db, sid),
+            adLedgers=ad_analysis.ledger_sources(db, sid, data["start"], data["end"]),
             adViews=reports.views(db, sid, data["start"], data["end"]),
             adPeriods=ad_periods.summaries(db, sid),
             log=rows(
@@ -681,6 +693,45 @@ def ask(sid: int, b: Ask, db=DB, u=ADMIN):
         connections.protect_text(sid, question)
         result = report(db, s, span(b.end, b.days), b.days)
         return {"answer": models.ask(model, result, question, b.details)}
+
+
+@app.post("/api/{sid}/ad-goals")
+def set_ad_goals(sid: int, b: ad_analysis.Goals, db=DB, u=ADMIN):
+    db.execute("BEGIN IMMEDIATE")
+    get_store(db, sid)
+    db.execute(
+        """INSERT INTO ad_goals VALUES(?,?,?) ON CONFLICT(store) DO UPDATE SET
+        target_bp=excluded.target_bp,min_clicks=excluded.min_clicks""",
+        (sid, b.target_bp, b.min_clicks),
+    )
+    audit(db, sid, u["name"], f"广告分析目标 · ACOS {b.target_bp / 100:g}% · {b.min_clicks} 次点击")
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/{sid}/ad-analysis")
+def analyze_ads(sid: int, b: ad_analysis.Request, db=DB, u=ADMIN):
+    db.execute("BEGIN")
+    get_store(db, sid)
+    with exclusive(model_locks[sid]):
+        model = connections.model(sid)
+        if not model or (b.provider, b.name) != (model.provider, model.name):
+            raise Invalid("请先在「API 与 AI 设置」连接模型，或刷新已变更的设置。")
+        if model.provider != "ollama" and not b.confirm_cloud:
+            raise Invalid("请确认本次广告分析的数据范围和云端费用。")
+        if b.revision != (revision(db, sid) or 0) or ad_analysis.goals(db, sid) != {
+            "target_bp": b.target_bp,
+            "min_clicks": b.min_clicks,
+        }:
+            raise Invalid(ad_analysis.STALE)
+        stop = span(b.end, b.days)
+        start = stop - timedelta(days=b.days - 1)
+        prompt = ad_analysis.build_prompt(db, sid, start.isoformat(), stop.isoformat(), b)
+        # Never hold a read transaction while waiting on the model.
+        db.rollback()
+        answer = models.generate(model, prompt)
+        connections.protect_text(sid, answer)
+        return {"answer": answer}
 
 
 @app.get("/")

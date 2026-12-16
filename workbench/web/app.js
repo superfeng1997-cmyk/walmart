@@ -43,7 +43,7 @@ const sections = [
       ["stock", "WFS 补货"],
       ["orders", "订单与退货"],
       ["ads", "广告表现"],
-      ["target", "竞品与 Listing"],
+      ["adAnalysis", "AI 广告分析"],
       ["ai", "运营简报"],
     ],
   ],
@@ -149,6 +149,7 @@ const path = (s) => store.id + "/" + s;
 const brand = `<div class="logo">${logo}<strong>Harbor</strong></div>`;
 function auth(setup) {
   reportFiles.reset();
+  adAnalysis.clear();
   if (session?.user) storeSelection(null);
   salesBoard.clear();
   root.classList.remove("menu", "loading");
@@ -170,6 +171,7 @@ function auth(setup) {
 }
 function reset() {
   reportFiles.reset();
+  adAnalysis.clear();
   filter = "";
   term = "";
   pageNo = 0;
@@ -264,8 +266,8 @@ function paint() {
  ${isAdmin() ? `<button type="button" data-action="nav" data-v="connections" class="settings-link" aria-label="API 与 AI 设置" title="API 与 AI 设置">${icon("connections", 18)}<span>API 与 AI</span></button>` : ""}
  <button class="profile" data-action="profile"><b>${esc([...session.user.name][0].toUpperCase())}</b><span>${esc(session.user.name)}<small>${offline ? "离线演示" : "本机账号"}</small></span>${icon("down", 14)}</button>
  </div><div class="content"><div class="heading"><h1>${titles[page]}</h1>
- <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${adPeriods.active() ? pill(adPeriods.range(adPeriods.active()), "blue") : !["home", "daily", "data", "connections"].includes(page) ? reportPeriod.button() : ""}
- ${["cube", "stock", "orders", "ads", "target"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
+ <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${adPeriods.active() ? pill(adPeriods.range(adPeriods.active()), "blue") : page === "adAnalysis" ? adAnalysis.actions() : !["home", "daily", "data", "connections"].includes(page) ? reportPeriod.button() : ""}
+ ${["cube", "stock", "orders", "ads"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
  ${page === "data" ? btn("templates-all", "全部模板 ZIP", "download") + btn("report-catalog", "报表下载清单", "data") : ""}
  ${page === "ai" ? briefing.actions() : ""}
  ${page === "connections" && isAdmin() ? btn("connect-guide", "接入指南", "info") : ""}
@@ -273,7 +275,10 @@ function paint() {
 </div></div>
  <div id="view"></div></div></main>`;
   const v = $("#view");
-  if (!R.products.length && !["daily", "data", "connections", "ads", "ai"].includes(page)) {
+  if (
+    !R.products.length &&
+    !["daily", "data", "connections", "ads", "adAnalysis", "ai"].includes(page)
+  ) {
     v.innerHTML = `<section class="panel first">${icon("shop", 40)}<h2>开始整理你的第一批商品</h2><p>这是独立的空白店铺。先导入商品目录，再按 SKU 匹配成本、订单和 WFS 库存。</p><div class="actions">${isAdmin() ? btn("nav", "API 与 AI 设置", "connections", "primary", "connections") : ""}${btn("nav", "打开数据中心", "data", "", "data")}</div></section>`;
     return;
   }
@@ -284,7 +289,7 @@ function paint() {
     stock: inventory,
     orders: orders,
     ads: advertising,
-    target: rivals,
+    adAnalysis: adAnalysis.view,
     ai: brief,
     connections: integrations.view,
     data: center,
@@ -294,10 +299,13 @@ function paint() {
   if ($("#grid")) renderGrid();
 }
 function go(k, f = "") {
+  const source = k === "adAnalysis" && page === "ads" ? adPeriods.active() : null;
+  const previousTab = k === "adAnalysis" && page === "ads" && R.adViews?.[tab] ? tab : "";
   modal.close();
   reset();
   page = k;
   filter = f;
+  if (source || previousTab) adAnalysis.fromAds(source, previousTab);
   paint();
   window.scrollTo(0, 0);
 }
@@ -399,13 +407,12 @@ const lost = (p) => p.stats.profit != null && p.stats.profit < 0;
 const urgent = (p) => ["empty", "urgent"].includes(p.risk);
 const unpublished = (p) => p.listing.toUpperCase() !== "PUBLISHED";
 const waste = (t) => !t.attributed && t.spend > 0 && t.clicks >= 20;
-const priceGap = (p) => p.rivals.length && p.rivals[0].price < p.price;
 const declining = (p) => hasComparison() && p.before.sales > 0 && p.stats.sales < p.before.sales * 0.7;
 const alerts = () => [
   ["stock", "断货风险", "stock", "urgent", R.products.filter(urgent), "red", "款"],
   ["trend", "预估亏损", "cube", "loss", R.products.filter(lost), "orange", "款"],
   ["ads", "高点击无归因销售", "ads", "waste", R.terms.filter(waste), "purple", "组"],
-  ["cube", "发布状态待核查", "target", "unpub", R.products.filter(unpublished), "blue", "款"],
+  ["cube", "发布状态待核查", "cube", "unpub", R.products.filter(unpublished), "blue", "款"],
 ];
 function warnings() {
   let msgs = [];
@@ -479,6 +486,8 @@ function filtered() {
         p.event,
         p.rival,
         p.reason,
+        p.context,
+        ...(Array.isArray(p.key) ? p.key : []),
         p.campaign,
         p.term,
         p.campaign_name,
@@ -538,6 +547,7 @@ function products() {
       R.products,
       [
         prod,
+        ...(filter === "unpub" ? [["发布状态", (p) => p.listing, (v) => pill(v, "orange")]] : []),
         get("sales", "销售额", usd),
         get("units", "件数"),
         get("pre", "广告前利润", usd),
@@ -549,6 +559,7 @@ function products() {
       ],
       [
         ["loss", "预估亏损", lost],
+        ["unpub", "发布状态待查", unpublished],
         ["missing", "缺少成本", (p) => !p.cost || p.stats.missing],
         ["fall", "销售额降幅超 30%", declining],
       ],
@@ -705,43 +716,6 @@ function advertising() {
     )
   );
 }
-function rivals() {
-  const a = R.products;
-  return (
-    stats([
-      ["当前商品", a.length],
-      ["发布状态待查", a.filter(unpublished).length],
-      ["有对标记录", a.filter((p) => p.rivals.length).length],
-      ["标价高于对标", a.filter(priceGap).length],
-    ]) +
-    hint(
-      "显示每个对标商品最新记录中的最低价。请核对规格、运费和观察日期后再考虑调价。点击商品添加观察记录。",
-    ) +
-    grid(
-      a,
-      [
-        prod,
-        [
-          "发布状态",
-          (p) => p.listing,
-          (v) => pill(v, v.toUpperCase() === "PUBLISHED" ? "green" : "orange"),
-        ],
-        moneyCol("标价", "price"),
-        ["最低价对标", (p) => p.rivals[0]?.rival || "—"],
-        ["对标价", (p) => p.rivals[0]?.price, (v) => usd(v)],
-        ["观察日", (p) => p.rivals[0]?.day || "—"],
-        ["价差", (p) => (p.rivals.length ? p.price - p.rivals[0].price : null), (v) => usd(v)],
-        jump,
-      ],
-      [
-        ["unpub", "状态待查", unpublished],
-        ["gap", "标价更高", priceGap],
-        ["none", "未添加对标", (p) => !p.rivals.length],
-      ],
-    )
-  );
-}
-
 function brief() {
   const advice = [
     [
@@ -777,7 +751,7 @@ function brief() {
     ],
     [
       "复核发布状态",
-      "target",
+      "cube",
       "unpub",
       R.products.filter(unpublished),
       (p) => `当前状态 ${esc(p.listing)}，请到 Seller Center 核对原因。`,
@@ -1130,6 +1104,7 @@ function newstore() {
 }
 async function action(k, v) {
   if (k.startsWith("report-")) return reportFiles.act(k, v);
+  if (k.startsWith("analysis-")) return adAnalysis.act(k, v);
   if (k.startsWith("brief-")) return briefing.act(k, v);
   if (k.startsWith("connect-")) return integrations.act(k, v);
   if (k.startsWith("daily-")) return salesBoard.act(k, v);
@@ -1249,6 +1224,7 @@ async function action(k, v) {
   }
 }
 async function submitForm(form) {
+  if (form.getAttribute("id")?.startsWith("analysis-")) return adAnalysis.submitForm(form);
   if (form.getAttribute("id")?.startsWith("brief-")) return briefing.submitForm(form);
   if (form.getAttribute("id")?.startsWith("connect-")) return integrations.submitForm(form);
   const fd = new FormData(form),

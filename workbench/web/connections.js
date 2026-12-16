@@ -39,9 +39,10 @@ const integrations = (() => {
     const next = wm || !R.products.length ? "data" : "ai";
     return `<div class="active-connection">
       <strong>${esc(label)}</strong><small>${status}</small>
-      <p>${wm ? "授权测试不检查读取权限。请在数据中心分别预览商品、订单和 WFS 库存。" : next === "data" ? "先导入商品和订单，即可在运营简报中提问。" : "在运营简报中选择日期并提问。不会自动发送店铺报表。"}</p>
+      <p>${wm ? "授权测试不检查读取权限。请在数据中心分别预览商品、订单和 WFS 库存。" : "在广告分析中选择投放生成解读，也可用运营简报提问。不会自动发送店铺报表。"}</p>
       <div class="actions">
         ${btn("nav", next === "data" ? "去数据中心" : "去运营简报", "arrow", "primary", next)}
+        ${wm ? "" : btn("nav", "AI 广告分析", "adAnalysis", "", "adAnalysis")}
         ${btn("connect-check", "重新测试", "sync", "", kind)}
         ${btn("connect-disconnect", wm ? "断开" : "停用", "", "link danger-link", kind)}
       </div>
@@ -111,7 +112,7 @@ const integrations = (() => {
         <div id="model-fields" class="connect-form">${modelFields(provider)}</div>
       </form>`;
     return `<section class="panel connection-card" id="ai-connection">
-      ${head("ai", "AI 模型", "运营简报 · 按所选日期分析", status, "purple")}
+      ${head("ai", "AI 模型", "广告分析与运营简报 · 按需调用", status, "purple")}
       ${m ? active("model", m) : ""}
       ${edit("更换模型或服务商", form, m)}
     </section>`;
@@ -402,7 +403,7 @@ const integrations = (() => {
             ? "已读到最新报表日期，可继续核验广告主"
             : wm
               ? "美国站授权通过，请在数据中心核对读取权限"
-              : "模型测试通过，可到运营简报提问",
+              : "模型测试通过，可用于广告分析和运营简报",
       );
     } catch (err) {
       if (existing || store !== current) throw err;
