@@ -2,7 +2,6 @@
 Do not retain or log tokens, full responses, contacts or delivery addresses.
 """
 
-import os
 import time as clock
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
@@ -11,17 +10,13 @@ from uuid import uuid4
 
 import httpx
 
+from .connections import Seller, credential, seller
 from .db import CT, today
 from .imports import STATUSES, Invalid, cents, clean
 
 
-def binding(store):
-    prefix = f"WM_{store}_"
-    return tuple(os.getenv(prefix + k, "").strip() for k in ("CLIENT_ID", "CLIENT_SECRET"))
-
-
 def ready(store):
-    return all(binding(store))
+    return seller(store) is not None
 
 
 def price(amount):
@@ -144,33 +139,70 @@ class Marketplace:
             "Accept": "application/json",
         }
 
-    def request(self, client, kind, params=None, token=None):
-        h = self.headers()
-        if token:
-            h["WM_SEC.ACCESS_TOKEN"] = token
-            for attempt in range(3):
-                r = client.get(self.paths[kind], params=params, headers=h)
-                if r.status_code not in (429, 502, 503, 504) or attempt == 2:
-                    break
-                wait = r.headers.get("Retry-After", str(2**attempt))
-                if not wait.isdigit() or int(wait) > 8:
-                    break
-                clock.sleep(int(wait))
-        else:
-            r = client.post(
-                "/v3/token",
-                data={"grant_type": "client_credentials"},
-                auth=binding(self.store),
-                headers=h,
-            )
+    def client(self):
+        return httpx.Client(
+            base_url="https://marketplace.walmartapis.com",
+            timeout=25,
+            follow_redirects=False,
+            trust_env=False,
+            transport=self.transport,
+        )
+
+    def authorize(self, client, account: Seller):
+        cid = credential(account.client_id)
+        if ":" in cid:
+            raise Invalid("Client ID 格式不正确")
+        r = client.post(
+            "/v3/token",
+            data={"grant_type": "client_credentials"},
+            auth=(cid, credential(account.secret)),
+            headers=self.headers(),
+        )
         if r.status_code != 200:
             raise Invalid(
-                f"Marketplace {'读取' if token else '授权'}返回 HTTP {r.status_code}，请核对权限、网络或限流。没有写入数据。"
+                f"Marketplace 授权返回 HTTP {r.status_code}，请核对美国站卖家凭据或稍后再试。"
+            )
+        try:
+            token = r.json()["access_token"]
+        except (ValueError, KeyError, TypeError):
+            token = None
+        if (
+            not isinstance(token, str)
+            or not token.strip()
+            or not token.isascii()
+            or not token.isprintable()
+        ):
+            raise Invalid("未能获取 Marketplace 访问令牌，请核对授权。")
+        return token
+
+    def test(self, account: Seller):
+        # A successful exchange establishes authentication, not API read scopes.
+        try:
+            with self.client() as client:
+                self.authorize(client, account)
+        except httpx.HTTPError:
+            raise Invalid("无法连接 Walmart 授权服务，请检查网络后重试。") from None
+
+    def request(self, client, kind, params, token):
+        h = self.headers()
+        h["WM_SEC.ACCESS_TOKEN"] = token
+        for attempt in range(3):
+            r = client.get(self.paths[kind], params=params, headers=h)
+            if r.status_code not in (429, 502, 503, 504) or attempt == 2:
+                break
+            wait = r.headers.get("Retry-After", str(2**attempt))
+            if not wait.isdigit() or int(wait) > 8:
+                break
+            clock.sleep(int(wait))
+        if r.status_code != 200:
+            raise Invalid(
+                f"Marketplace 读取返回 HTTP {r.status_code}，请核对权限、网络或限流。没有写入数据。"
             )
         return r.json()
 
     def fetch(self, kind, days, *, through=None, quantities_only=False):
-        if kind not in self.paths or not ready(self.store):
+        account = seller(self.store)
+        if kind not in self.paths or not account:
             raise Invalid("请在运行电脑上配置当前店铺的 Marketplace 卖家凭据")
         start = (through or today()) - timedelta(days=days - 1)
         ts = datetime.combine(start, time.min, CT).astimezone(UTC)
@@ -194,15 +226,8 @@ class Marketplace:
         data = []
         seen = set()
         try:
-            with httpx.Client(
-                base_url="https://marketplace.walmartapis.com",
-                timeout=25,
-                follow_redirects=False,
-                transport=self.transport,
-            ) as client:
-                token = self.request(client, kind)["access_token"]
-                if not isinstance(token, str) or not token:
-                    raise Invalid("未能获取 Marketplace 访问令牌")
+            with self.client() as client:
+                token = self.authorize(client, account)
                 for _ in range(300):
                     page = self.request(client, kind, params, token)
                     if kind == "products":

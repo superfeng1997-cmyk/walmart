@@ -23,6 +23,7 @@ def sample_data(client):
     session["ai"] = False
     assert len(session["stores"]) == 1 and session["stores"][0]["demo"]
     store = session["stores"][0]
+    assert not store["ready"] and not store["marketplace"] and not store["model"]
     snapshot = client.get("/api/1/report?days=1").raise_for_status().json()
     base = {
         k: snapshot[k]
@@ -59,7 +60,10 @@ def sample_data(client):
 
 
 def build(target):
-    with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, HARBOR_DATA=folder):
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        patch.dict(os.environ, HARBOR_DATA=folder, HARBOR_MODEL=""),
+    ):
         with TestClient(app, base_url="http://localhost", headers={"X-Harbor": "1"}) as c:
             c.post(
                 "/api/setup",
@@ -81,7 +85,7 @@ def build(target):
         f"<script>window.SAMPLE={payload}</script><script>{reader}</script>"
         f"<script>{contents('art.js')}</script>",
     )
-    for name in ("period.js", "daily.js", "app.js"):
+    for name in ("period.js", "daily.js", "connections.js", "app.js"):
         html = html.replace(
             f'<script src="/web/{name}"></script>', f"<script>{contents(name)}</script>"
         )

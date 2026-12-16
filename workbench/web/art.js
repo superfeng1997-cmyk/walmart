@@ -1,4 +1,9 @@
 const marks = {
+  connections:
+    "M4 7h5m4 0h7M4 17h9m4 0h3 M13 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  shield: "M12 3 4 6v5c0 5 4 9 8 11 4-2 8-6 8-11V6z M8.5 12l2.3 2.4L16 9",
+  key: "M15 3a6 6 0 1 1-2 11.6L10 18H7v3H3v-4l6.6-6A6 6 0 0 1 15 3ZM16 8h.01",
+
   daily: "M3 4h18v16H3z M3 9h18 M9 9v11 M15 9v11 M3 14h18",
   home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   cube: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5",

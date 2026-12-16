@@ -169,6 +169,7 @@ def screen(page, url, offline=False, shots=None):
             "task",
             "ai",
             "users",
+            "connections",
             "data",
             "home",
         ]:
@@ -177,6 +178,15 @@ def screen(page, url, offline=False, shots=None):
             nav(k)
             if k == "users":
                 page.wait_for_selector("#accounts table")
+            if k == "connections":
+                expect(page.locator("#connect-marketplace input").first).to_be_disabled()
+                if offline:
+                    page.locator('input[value="deepseek"]').check()
+                    expect(page.locator("input[name=api_key]")).to_be_disabled()
+                    page.locator("#ai-connection [data-action=connect-guide]").click()
+                    expect(page.locator("dialog")).to_contain_text("启动本地版")
+                    page.keyboard.press("Escape")
+                    expect(page.locator(".integration-page button[type=submit]")).to_have_count(0)
             assert page.evaluate("document.documentElement.scrollWidth") <= width, (width, k)
     print("Desktop and mobile navigation passed", flush=True)
     nav("daily")
@@ -333,6 +343,7 @@ def screen(page, url, offline=False, shots=None):
     expect(page.locator(".switch strong")).to_have_text("待验证店铺")
     nav("data")
     expect(page.locator("#import")).to_have_count(0)
+    expect(page.locator("[data-v=connections]")).to_have_count(0)
     assert not errors, errors
     print("9 CSV datasets, profit and settlement, tasks and restricted sign-in passed")
 

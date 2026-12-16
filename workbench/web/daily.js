@@ -195,7 +195,7 @@ const salesBoard = (() => {
     ${!offline && !store.demo ? bare("daily-refresh", api && admin ? "刷新今日 API" : "刷新本机数据", "sync") : ""}
     ${page === "home" ? link("nav", "完整日报 →", "daily") : ""}
    </div>
-   ${api && !admin ? hint(isAdmin() ? "请先在数据中心配置店铺凭据。当前仅可查看上次 API 快照。" : "仅管理员能拉取 API，当前显示最后一次快照。") : ""}
+   ${api && !admin ? hint(isAdmin() ? "当前仅显示已缓存的快照。请前往 " + link("nav", "API 与 AI 设置", "connections") + " 连接 Walmart。" : "仅管理员能拉取 API，当前显示最后一次快照。") : ""}
    ${note()}
    <div class="board-tools">
     <label class="finder">${icon("search", 15)}<input type="search" id="daily-search" aria-label="搜索父体或子 SKU" placeholder="父体 / 子 SKU / 名称" value="${esc(state.search)}"></label>

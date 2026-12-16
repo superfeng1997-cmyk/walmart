@@ -2273,3 +2273,273 @@ dialog.period-dialog {
     grid-template-rows: 32px 26px repeat(6, 31px);
   }
 }
+
+/* Per-store connections */
+.settings-link {
+  color: #3158bd;
+  border-color: #d5e1fe;
+  background: #f5f8ff;
+  padding-inline: 11px;
+}
+.integration-page {
+  --form-gap: 17px;
+}
+.connection-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+.connection-card {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+  min-width: 0;
+}
+.connection-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 18px;
+}
+.connection-heading h2 {
+  font-size: 17px;
+}
+.connection-heading .tile {
+  flex: none;
+  width: 43px;
+  height: 43px;
+  margin: 0;
+  border-radius: 12px;
+}
+.connection-heading small {
+  display: block;
+  margin-top: 3px;
+}
+.connect-form,
+.active-connection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+  flex: 1;
+  min-width: 0;
+}
+.active-connection {
+  align-items: start;
+}
+.active-connection p {
+  font-size: 13px;
+}
+.active-connection strong,
+#ask .pill {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.active-connection .actions {
+  margin-top: auto;
+}
+.connection-edit {
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+.connection-edit summary,
+.guide-text a,
+#connect-download a {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--blue);
+}
+.connection-edit .connect-form {
+  margin-top: 16px;
+}
+.danger-link {
+  color: #c04c50;
+  padding: 9px;
+}
+.connect-form input:disabled {
+  background: #f8f9fc;
+  color: #8895ad;
+  cursor: not-allowed;
+}
+.connect-form .check,
+#ask .check,
+#connect-download .check {
+  align-items: start;
+  color: #586886;
+  line-height: 1.6;
+}
+:is(.connect-form, #ask, #connect-download) .check input {
+  flex: none;
+  margin-top: 2px;
+}
+.connect-form small {
+  line-height: 1.7;
+  color: #63738e;
+}
+.connect-form .primary,
+.connect-preview {
+  margin-top: auto;
+  min-height: 41px;
+}
+.connect-preview {
+  background: #f2f6ff;
+  color: var(--blue);
+  border-color: #d5e1fc;
+}
+.service-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #f1f4f9;
+  padding: 4px;
+  border-radius: 10px;
+}
+.service-options label {
+  position: relative;
+  text-align: center;
+  color: #5e6d86;
+}
+.service-options span {
+  padding-block: 7px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.service-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+.service-options input:checked + span {
+  background: white;
+  color: var(--blue);
+  font-weight: 600;
+  box-shadow: 0 1px 4px #2239611a;
+}
+.service-options input:focus-visible + span {
+  outline: 2px solid #8aabff;
+}
+.service-host,
+.connection-safety {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: #667590;
+  font-size: 12px;
+}
+.service-host {
+  margin-block: -7px -2px;
+}
+.service-host svg,
+.connection-safety svg {
+  color: #198675;
+}
+.connection-safety {
+  align-items: flex-start;
+  padding-inline: 4px;
+}
+.model-input {
+  display: flex;
+  gap: 9px;
+}
+.model-input input {
+  flex: 1;
+}
+.model-input button {
+  flex: none;
+  padding-inline: 11px;
+}
+.model-input :disabled {
+  cursor: not-allowed;
+}
+.connect-feedback {
+  color: #107861;
+  font-size: 13px;
+}
+.connect-feedback.negative {
+  color: #be3649;
+}
+#available-models:empty,
+.connect-feedback:empty,
+#pull-status:empty,
+#pull-cancel[hidden] {
+  display: none;
+}
+.connect-ads {
+  align-items: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.connect-ads .connection-heading {
+  flex: 1;
+  border: 0;
+  padding: 0;
+}
+.guide-text h2 {
+  margin-bottom: 6px;
+}
+#ask {
+  padding-top: 15px;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 1040px) {
+  .settings-link {
+    border: none;
+    background: none;
+    padding-inline: 6px;
+  }
+  .settings-link span {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .connection-grid {
+    grid-template-columns: 1fr;
+  }
+  .connection-card {
+    padding: 18px;
+    gap: 16px;
+  }
+  .integration-page {
+    --form-gap: 14px;
+  }
+}
+@media (max-width: 540px) {
+  .connection-heading .tile {
+    width: 35px;
+    height: 35px;
+  }
+  .connection-heading {
+    gap: 8px;
+    padding-bottom: 14px;
+  }
+  .connection-heading h2 {
+    font-size: 15px;
+  }
+  .connection-card {
+    padding: 15px;
+  }
+  .connect-ads .connection-heading {
+    flex-basis: 100%;
+  }
+  .connect-ads button {
+    width: 100%;
+  }
+  .service-options label {
+    font-size: 12px;
+  }
+  .top .settings-link {
+    padding-inline: 3px;
+  }
+}
+@media (max-width: 370px) {
+  .connection-heading .tile {
+    display: none;
+  }
+  .service-options label {
+    font-size: 11px;
+  }
+}

@@ -58,6 +58,7 @@ const sections = [
   [
     "管理",
     [
+      ["connections", "API 与 AI 设置"],
       ["data", "数据中心"],
       ["users", "团队权限"],
     ],
@@ -129,7 +130,7 @@ function dialog(title, content, wide = false) {
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
 }
-async function api(path, body) {
+async function api(path, body, streamSignal) {
   if (offline) throw Error("这是独立演示文件，请启动本地版使用写入、登录及同步功能。");
   const r = await fetch(
     "/api/" + path,
@@ -137,6 +138,7 @@ async function api(path, body) {
       ? {}
       : {
           method: "POST",
+          signal: streamSignal,
           headers: { "Content-Type": "application/json", "X-Harbor": "1" },
           body: JSON.stringify(body),
         },
@@ -150,11 +152,12 @@ async function api(path, body) {
     let m = await r.json().catch(() => ({}));
     throw Error(m.detail || "请求失败，请稍后重试");
   }
-  return r.json();
+  return streamSignal ? r : r.json();
 }
 const path = (s) => store.id + "/" + s;
 const brand = `<div class="logo">${logo}<strong>Harbor</strong></div>`;
 function auth(setup) {
+  if (session?.user) storeSelection(null);
   salesBoard.clear();
   root.classList.remove("menu", "loading");
   ++stamp;
@@ -184,12 +187,25 @@ function reset() {
   modelAnswer = "";
   preview = null;
 }
+// Remember only the selected shop ID in this tab. Access still comes from /session.
+function storeSelection(id) {
+  if (offline) return;
+  try {
+    const key = "harbor.shop." + session.user.id;
+    if (id === undefined) return Number(sessionStorage.getItem(key));
+    if (id === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, String(id));
+  } catch {
+    // Browser storage may be disabled. The store chooser still works in memory.
+  }
+}
 async function boot(sid) {
   const my = ++stamp;
   const sess = offline ? await offline.open() : await api("session");
   if (my !== stamp) return;
   if (!sess.user) return auth(sess.setup);
   session = sess;
+  sid ??= storeSelection();
   store = session.stores.find((s) => s.id === sid) || session.stores[0];
   end = end || dateOff(session.today, -1);
   if (!store) {
@@ -213,6 +229,7 @@ async function load(range) {
     }
     modelAnswer = "";
     R = data;
+    storeSelection(store.id);
     session.today = data.matrix.dates[0];
     days = data.days;
     end = data.end;
@@ -234,7 +251,7 @@ function paint() {
     .map(
       ([title, items]) =>
         `<div class="group">${title}</div>${items
-          .filter(([k]) => k !== "users" || isAdmin())
+          .filter(([k]) => !["users", "connections"].includes(k) || isAdmin())
           .map(
             ([k, t]) =>
               `<button data-action="nav" data-v="${k}" class="nav ${page === k ? "active" : ""}">${icon(k)}${t}${k === "task" && active ? `<b>${active}</b>` : ""}</button>`,
@@ -252,18 +269,20 @@ function paint() {
  )}${isAdmin() ? '<option value="new">＋ 新增店铺</option>' : ""}</select></div>
  ${store.demo ? pill("模拟数据", "orange") : pill("美国站", "blue")}
  <div class="fill"></div><button class="search" data-action="search">${icon("search", 17)}<span>搜索商品 / SKU</span><kbd>/</kbd></button>
+ ${isAdmin() ? `<button type="button" data-action="nav" data-v="connections" class="settings-link" aria-label="API 与 AI 设置" title="API 与 AI 设置">${icon("connections", 18)}<span>API 与 AI</span></button>` : ""}
  <div class="notify">${bare("nav", "团队任务", "bell", "task")}${active ? "<i></i>" : ""}</div>
  <button class="profile" data-action="profile"><b>${esc([...session.user.name][0].toUpperCase())}</b><span>${esc(session.user.name)}<small>${role[session.user.role]}</small></span>${icon("down", 14)}</button>
  </div><div class="content"><div class="heading"><h1>${titles[page]}</h1>
- <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${!["home", "daily", "data", "task", "users"].includes(page) ? reportPeriod.button() : ""}
+ <div class="actions">${["home", "daily"].includes(page) ? `<small class="daily-date">${icon("calendar", 15)} 美国中部时间 · ${R.matrix.dates[0]}</small>` : ""}${!["home", "daily", "data", "task", "users", "connections"].includes(page) ? reportPeriod.button() : ""}
  ${["cube", "stock", "orders", "ads", "target"].includes(page) ? btn("export", "导出", "download", "primary") : ""}
  ${page === "task" && canWrite() ? btn("newtask", "新建任务", "plus", "primary") : ""}
- ${page === "data" && isAdmin() ? btn("newstore", "新增店铺", "plus", "primary") : ""}
+ ${page === "connections" && isAdmin() ? btn("connect-guide", "接入指南", "info") : ""}
+ ${(page === "data" || (page === "connections" && !offline)) && isAdmin() ? btn("newstore", "新增店铺", "plus", "primary") : ""}
  ${page === "users" ? btn("newuser", "新增成员", "plus", "primary") : ""}</div></div>
  <div id="view"></div></div></main>`;
   const v = $("#view");
-  if (!R.products.length && !["daily", "task", "users", "data"].includes(page)) {
-    v.innerHTML = `<section class="panel first">${icon("shop", 40)}<h2>开始整理你的第一批商品</h2><p>这是独立的空白店铺。先导入商品目录，再按 SKU 匹配成本、订单和 WFS 库存。</p>${btn("nav", "打开数据中心", "data", "primary", "data")}</section>`;
+  if (!R.products.length && !["daily", "task", "users", "data", "connections"].includes(page)) {
+    v.innerHTML = `<section class="panel first">${icon("shop", 40)}<h2>开始整理你的第一批商品</h2><p>这是独立的空白店铺。先导入商品目录，再按 SKU 匹配成本、订单和 WFS 库存。</p><div class="actions">${isAdmin() ? btn("nav", "API 与 AI 设置", "connections", "primary", "connections") : ""}${btn("nav", "打开数据中心", "data", "", "data")}</div></section>`;
     return;
   }
   const views = {
@@ -276,6 +295,7 @@ function paint() {
     target: rivals,
     ai: brief,
     task: tasks,
+    connections: integrations.view,
     data: center,
     users: users,
   };
@@ -754,7 +774,7 @@ function brief() {
     warnings() +
     `<section class="panel box"><div class="row"><h2>本期摘要</h2>${pill("本地规则", "blue")}</div>
  <p>${R.start} 至 ${R.end}，销售额 ${usd(a.sales)}（较上期 ${delta(a.sales, b.sales)}），共 ${num(a.orders)} 单。${a.profit == null ? "数据尚不完整，暂不判断广告后盈亏。" : `广告后预估利润 ${usd(a.profit)}，利润率 ${ratio(a.profit, a.sales)}。`}</p>
- ${session.ai ? `<form id="ask" class="stack">${field("本机 AI 问答 · 使用当前店铺区间汇总及销售额前 40 个 SKU", "question", "", "text", 'required maxlength="300" placeholder="哪些商品值得优先复盘？"')}${submit("向本机模型提问")}</form><div class="answer">${esc(modelAnswer)}</div>` : hint("可选的本地 AI 尚未启用。下方建议由数据规则生成，不向外部模型传送业务数据。")}</section>` +
+ ${integrations.question()}</section>` +
     advice
       .map(
         ([t, k, f, ls, fn]) =>
@@ -857,9 +877,9 @@ function center() {
  )}</select></label>
  <div class="spec"><b>主键　${spec.keys}</b><p>${spec.notes}</p>${link("template", "下载空白模板")} ${link("example", "查看填表示例")}</div>
  ${allowed ? `<form id="import" class="stack"><label>选择 CSV 文件（最多 10 MB）<input required type="file" accept=".csv,text/csv" name="csv"></label>${submit("预览导入")}</form>` : hint(offline ? "请启动本地版使用自己的数据。" : "当前账号无此报表的导入权限。")}
- </section><div class="stack"><section class="panel box stack"><div class="row"><h2>Marketplace API</h2>${pill(store.ready ? "凭据已配置，待验证" : store.demo ? "模拟店铺" : "未配置", store.ready ? "blue" : "grey")}</div>
- <p>只读试接 · 由管理员拉取预览，确认后仅写入本机。若返回字段不匹配，请使用 CSV。当前按全部订单为 WFS 估算。</p>
- ${!store.demo && isAdmin() ? `<code>WM_${store.id}_CLIENT_ID<br>WM_${store.id}_CLIENT_SECRET</code><small>也可以在本机启动时加 --connect ${store.id} 临时输入。禁止粘贴到对话或报表中。</small>` : ""}
+ </section><div class="stack"><section class="panel box stack"><div class="row"><h2>Marketplace API</h2>${integrations.marketStatus()}</div>
+ <p>管理员可预览商品、WFS 订单和可售库存。确认后仅导入本机。若字段不匹配，请使用 CSV。</p>
+ ${isAdmin() ? btn("nav", "API 与 AI 设置", "connections", "", "connections") : ""}
  ${
    store.ready && isAdmin()
      ? `<form id="sync" class="stack">${select(
@@ -1132,6 +1152,7 @@ function newstore() {
   );
 }
 async function action(k, v) {
+  if (k.startsWith("connect-")) return integrations.act(k, v);
   if (k.startsWith("daily-")) return salesBoard.act(k, v);
   if (
     offline &&
@@ -1272,6 +1293,7 @@ async function action(k, v) {
   }
 }
 async function submitForm(form) {
+  if (form.getAttribute("id")?.startsWith("connect-")) return integrations.submitForm(form);
   const fd = new FormData(form),
     values = Object.fromEntries(fd);
   if (offline && form.getAttribute("id") !== "period")
@@ -1289,7 +1311,7 @@ async function submitForm(form) {
       const s = await api("stores", values);
       salesBoard.clear();
       modal.close();
-      page = "data";
+      page = page === "connections" ? "connections" : "data";
       reset();
       return boot(s.id);
     }
@@ -1304,7 +1326,7 @@ async function submitForm(form) {
     case "period":
       return reportPeriod.apply(values.start, values.end);
     case "ask": {
-      const answer = await post("ask", { ...values, days, end });
+      const answer = await integrations.ask(form);
       modelAnswer = answer.answer;
       $(".answer").textContent = modelAnswer;
       return;
