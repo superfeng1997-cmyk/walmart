@@ -203,13 +203,23 @@ const adAnalysis = (() => {
       </div>${distribution(d)}</section>`;
   }
   function aiAction(s, row) {
-    if (!store.model)
-      return offline
-        ? btn("analysis-connect", "如何启用 AI 解读", "ai", "primary")
-        : btn("analysis-settings", "连接 AI 模型", "ai", "primary");
+    const index = row ? s.answer?.rows.indexOf(row) : -1;
+    if (index >= 0) return btn("analysis-follow", "追问这组", "ai", "primary", index);
+    if (!store.model) {
+      if (offline || store.demo)
+        return (
+          (s.answer && !row
+            ? btn("analysis-resume", "继续示例对话", "ai", "primary")
+            : btn("analysis-example", "体验示例对话", "ai", "primary", row ? row.id : "")) +
+          (offline
+            ? link("analysis-connect", "如何启用 AI 解读")
+            : link("analysis-settings", "连接 AI 模型"))
+        );
+      return btn("analysis-settings", "连接 AI 模型", "ai", "primary");
+    }
     return btn(
       "analysis-ask",
-      row ? "让 AI 分析这组" : "生成 AI 解读",
+      row ? "让 AI 分析这组" : s.answer ? "重新生成解读" : "生成 AI 解读",
       "ai",
       "primary",
       row ? row.id : "",
@@ -432,6 +442,7 @@ const adAnalysis = (() => {
       <div><h2>先按维度合计，再筛查</h2><p>投放明细按商品、活动、广告组、投放词、搜索词及匹配方式等已有字段分组。切换维度后，同一标识的记录会跨行合计，再按总金额计算 ACOS 和 ROAS。缺少某项数据时以横线显示。</p></div>
       <div><h2>需复核花费如何计算</h2><p>有花费且点击达到门槛的组里，将无归因销售和 ACOS 超过目标的组分开标记。需复核花费等于这两类的全部花费，实际可节省金额仍需验证。其他包含样本不足、无花费和数据待查。</p></div>
       <div><h2>ACOS 与点击成本</h2><p>ACOS = 花费 ÷ 归因销售额。ROAS = 归因销售额 ÷ 花费。CPC = 花费 ÷ 点击量。判断盈亏还需核对采购成本、佣金和 WFS 费用。先等归因窗口结束，再决定是否调整投放。</p></div>
+      <div><h2>针对解读继续追问</h2><p>首次解读后，可引用回答或插入投放编号。筛选下方表格不会更换对话样本。每次追问都会带上首次解读和最近 3 轮问答。离开页面或更换分析范围前，请下载需要保留的对话。</p></div>
       ${hint("本机筛查按设定条件计算。AI 解读只在你发起时调用已连接的模型。所有建议由你复核，工作台不会修改广告。")}
     </div>`,
       true,
@@ -441,28 +452,37 @@ const adAnalysis = (() => {
     dialog(
       "启用 AI 广告分析",
       `<div class="stack"><p>离线演示可以筛查模拟广告、调整目标并导出结果。生成 AI 解读需要启动本地版。</p>
-    <p>在「API 与 AI 设置」为当前店铺启用本机 Ollama、OpenAI 或 DeepSeek。返回本页后，点击「生成 AI 解读」。</p>
+    <p>在「API 与 AI 设置」为当前店铺启用本机 Ollama、OpenAI 或 DeepSeek。返回本页后，点击「生成 AI 解读」，即可在回答下方连续追问。</p>
       ${btn("analysis-settings", "查看模型设置", "connections", "primary")}</div>`,
     );
   }
-  const ref = (i) => "[A" + String(i + 1).padStart(2, "0") + "]";
-  function referenceLabels(rows) {
-    return `<div class="aa-refs">${rows.map((r, i) => btn("analysis-detail", ref(i) + " " + r.title, "", "", r.id)).join("")}</div>`;
-  }
+  const { ref } = adChat;
   function answerBox(s) {
     const a = s.answer;
     if (!a) return "";
-    return `<section class="panel box stack aa-reply" aria-live="polite">
-      <div class="row wrap">${icon("ai", 20)}<h2>AI 解读 · ${focusLabels[a.focus]}</h2>${pill(a.model, "purple")}<div class="fill"></div>${btn("analysis-text", "下载解读", "download")}</div>
-      <small>${esc(s.src.label + " · " + range(s) + " · " + dims[s.dimension])} · ${a.rows.length} 组样本 · 仅供复核</small>
-      ${a.question ? `<strong>${esc(a.question)}</strong>` : ""}<div class="aa-answer">${esc(
-        a.text,
-      ).replace(/\[A(\d{2})\]/g, (id, n) => {
-        const r = a.rows[Number(n) - 1];
-        return r ? link("analysis-detail", id + " " + r.title, r.id) : id;
-      })}</div>
-      <details><summary>对照编号查看投放 · ${a.rows.length} 组</summary>${referenceLabels(a.rows)}</details>
-    </section>`;
+    return adChat.render(
+      a,
+      s.src.label + " · " + range(s) + " · " + dims[s.dimension],
+      focusLabels[a.focus],
+    );
+  }
+  function showAnswer(s, answer) {
+    s.answer = answer;
+    s.pending = null;
+    modal.close();
+    paint();
+    $(".aa-reply").scrollIntoView({ block: "start" });
+  }
+  function example(s, row) {
+    if ((!offline && !store.demo) || store.model) return;
+    const rows = row
+      ? [row]
+      : filtered()
+          .slice()
+          .sort((a, b) => Number(b.review) - Number(a.review) || b.spend - a.spend)
+          .slice(0, 12);
+    if (!rows.length) throw Error("请先选择要分析的投放。");
+    showAnswer(s, adChat.start(rows, "overview"));
   }
   function exportAnswer(s) {
     const a = s.answer;
@@ -473,19 +493,22 @@ const adAnalysis = (() => {
       scopeNote(s),
       `${dims[s.dimension]} · 目标 ACOS ${R.adGoals.target_bp / 100}% · 最低 ${R.adGoals.min_clicks} 次点击`,
       a.model + " · " + focusLabels[a.focus],
-      a.question,
-      "",
-      a.text,
+      ...a.turns.flatMap((t, i) => [
+        "",
+        ...(t.question ? ["我", t.question] : []),
+        (a.request ? "AI" : "示例") + " · " + (i ? "回答 " + i : "首次解读"),
+        t.answer,
+      ]),
       "",
       "样本对照",
       ...a.rows.map(
         (r, i) =>
           `${ref(i)} ${r.title} · ${r.context} · 花费 ${usd(r.spend)} · 归因销售 ${usd(r.attributed)} · ${r.clicks} 次点击`,
       ),
-      "模型解读仅供复核，未执行广告操作。",
+      "解读仅供复核，未执行广告操作。",
     ];
     downloadFile(
-      `Harbor-${store.id}-AI广告解读-${range(s)}.txt`,
+      `Harbor-${store.id}-AI广告对话-${range(s)}.txt`,
       new Blob(["\ufeff", lines.join("\r\n")], { type: "text/plain;charset=utf-8;" }),
     );
   }
@@ -512,6 +535,7 @@ const adAnalysis = (() => {
     dialog(
       "生成 AI 解读",
       `<form id="analysis-ask" class="stack" autocomplete="off">
+      ${s.answer ? hint("生成成功后将替换当前对话。如需保留，请先返回下载对话。", "amber") : ""}
       <div class="row wrap"><strong>${esc(s.src.label)}</strong>${pill(provider + " · " + m.name, cloud ? "purple" : "blue")}</div>
       <small>${esc(scopeNote(s))} · ${dims[s.dimension]}</small>
       <details class="aa-preview"><summary>${info} · 查看样本</summary>
@@ -525,10 +549,31 @@ const adAnalysis = (() => {
     </form>`,
       true,
     );
+    // Discard hidden drafts and sample labels when the first-question dialog closes.
+    modal.addEventListener(
+      "close",
+      () => {
+        if (!modal.open && $("#analysis-ask")) {
+          modal.replaceChildren();
+          s.pending = null;
+        }
+      },
+      { once: true },
+    );
   }
   async function submitForm(form) {
     const s = current(),
       f = new FormData(form);
+    if (form.id === "analysis-chat") {
+      const a = s.answer;
+      return adChat.send(a, form, () => {
+        if (!isCurrent(s) || s.answer !== a) return;
+        $(".aa-reply").outerHTML = answerBox(s);
+        for (const control of $$("#analysis-source, #analysis-dimension, #filter"))
+          control.disabled = !!a.sending;
+        adChat.focusLatest();
+      });
+    }
     if (form.id === "analysis-goals") {
       const goals = {
         target_bp: Math.round(Number(f.get("target")) * 100),
@@ -574,17 +619,8 @@ const adAnalysis = (() => {
     if (confirmation) confirmation.checked = false;
     const reply = await api(path("ad-analysis"), body);
     if (!isCurrent(s)) return;
-    s.answer = {
-      rows,
-      question,
-      focus,
-      model: providers[m.provider] + " · " + m.name,
-      text: reply.answer,
-    };
-    s.pending = null;
-    modal.close();
-    paint();
-    $(".aa-reply").scrollIntoView({ block: "start" });
+    if (!reply.conversation) throw Error("请重启最新版工作台后重新生成解读。");
+    showAnswer(s, adChat.start(rows, focus, body, reply, providers[m.provider]));
   }
 
   async function act(k, v) {
@@ -628,10 +664,40 @@ const adAnalysis = (() => {
         return detailDialog(s, s.data.items[+v]);
       case "analysis-ask":
         return askDialog(s, v === "" ? null : s.data.items[+v]);
+      case "analysis-example":
+        return example(s, v === "" ? null : s.data.items[+v]);
+      case "analysis-resume":
+        $(".aa-reply").scrollIntoView({ block: "start" });
+        adChat.focusLatest();
+        return;
+      case "analysis-suggest":
+        return adChat.suggest(+v);
+      case "analysis-quote":
+        return adChat.quote(s.answer, +v);
+      case "analysis-follow":
+        modal.close();
+        return adChat.insert(ref(+v) + " ");
+      case "analysis-clear":
+        return dialog(
+          "清空当前对话？",
+          `<div class="stack"><p>首次解读和所有追问将从页面移除。需要保留时，请先下载对话。</p>
+          <div class="actions">${btn("close", "取消")}${btn("analysis-text", "下载对话", "download")}${btn("analysis-clear-confirm", "确认清空", "", "primary")}</div></div>`,
+        );
+      case "analysis-clear-confirm":
+        s.answer = s.pending = null;
+        modal.close();
+        paint();
+        $(".aa-review").scrollIntoView({ block: "center" });
+        return;
       case "analysis-text":
         return exportAnswer(s);
     }
   }
+  document.addEventListener("input", ({ target }) => {
+    if (target.id !== "analysis-question" || !state?.answer) return;
+    state.answer.draft = target.value;
+    $("#analysis-length").textContent = target.value.length + "/300";
+  });
   document.addEventListener("change", ({ target: el }) => {
     if (page !== "adAnalysis" || waiting || !["analysis-source", "analysis-dimension"].includes(el.id))
       return;

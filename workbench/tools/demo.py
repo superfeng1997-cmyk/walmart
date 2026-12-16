@@ -148,6 +148,7 @@ def build(target):
         "reports.js",
         "brief.js",
         "ad-metrics.js",
+        "ad-chat.js",
         "ad-analysis.js",
         "app.js",
     ):

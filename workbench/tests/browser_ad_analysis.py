@@ -45,6 +45,8 @@ def exercise(page, url, shots):
         for w in [320, 390, 730, 980, 1120, 1440]:
             page.set_viewport_size(dict(width=w, height=980))
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), w
+            assert page.evaluate("""[...document.querySelectorAll('.aa-reply,.ac-thread,.ac-controls')]
+              .every(e=>e.scrollWidth<=e.clientWidth)"""), w
             if loc("dialog[open]").count():
                 assert loc("dialog").evaluate("d=>d.scrollWidth<=d.clientWidth"), w
 
@@ -77,7 +79,74 @@ def exercise(page, url, shots):
     click("analysis-connect")
     expect(loc("dialog")).to_contain_text("启动本地版")
     escape()
+    click("analysis-example")
+    chat = loc("#analysis-chat")
+    question = loc("#analysis-question")
+    transcript = loc(".aa-answer")
+    expect(loc(".aa-reply")).to_contain_text("未调用 AI")
+    expect(transcript).to_have_count(1)
+    expect(chat.locator("input")).to_have_count(0)
+    transcript.evaluate("""el=>{
+        const text=el.lastChild, start=text.textContent.indexOf("归因销售额");
+        const range=document.createRange();
+        range.setStart(text,start);
+        range.setEnd(text,start+5);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+    }""")
+    click("analysis-quote")
+    expect(question).to_have_value("你提到「归因销售额」\n")
+    question.fill("")
+    transcript.evaluate("""el=>{
+        const range=document.createRange();
+        range.setStartBefore(el.querySelector("button"));
+        range.setEnd(el.lastChild,el.lastChild.textContent.indexOf("次点击")+3);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+    }""")
+    click("analysis-quote")
+    assert question.input_value().startswith("你提到「[A01] 有 ")
+    assert question.input_value().endswith("次点击」\n")
+    question.fill("")
+    loc("[data-action=analysis-suggest]").nth(1).click()
+    expect(question).to_have_value("参考 CPC 怎么算？")
+    question.dispatch_event("keydown", dict(key="Enter", isComposing=True))
+    expect(transcript).to_have_count(1)
+    question.press("Enter")
+    expect(transcript).to_have_count(2)
+    expect(transcript.last).to_contain_text("参考平均 CPC")
+    expect(question).to_have_value("")
+    sweep()
+    if shots:
+        page.mouse.move(0, 0)
+        loc(".aa-reply").evaluate('e=>e.scrollIntoView({block:"center"})')
+        page.screenshot(path=str(Path(shots) / "chat.png"), animations="disabled")
+    loc("#analysis-insert").select_option("[A02]")
+    expect(question).to_have_value("[A02] ")
+    click("analysis-suggest")
+    question.press("Enter")
+    expect(transcript.last).to_contain_text("[A02]")
+    click("analysis-resume")
+    expect(transcript).to_have_count(3)
+    loc("[data-action=analysis-suggest]").last.click()
+    question.press("Enter")
+    expect(transcript.last).to_contain_text("[A02]")
+    expect(transcript.last).to_contain_text("第 7 天")
+    transcript.last.locator("button").click()
+    click("analysis-follow", "dialog")
+    expect(question).to_have_value("[A02] ")
+    question.fill("不支持的示例问题")
+    question.press("Enter")
+    expect(transcript.last).to_contain_text("离线示例")
+    click("analysis-clear")
+    escape()
+    expect(transcript).to_have_count(5)
+    click("analysis-clear")
+    click("analysis-clear-confirm", "dialog")
+    expect(chat).to_have_count(0)
+    click("analysis-example")
     loc("#analysis-source").select_option(index=2)
+    expect(chat).to_have_count(0)
     loc("#analysis-dimension").select_option("search")
     expect(loc(".heading [data-action=calendar]")).to_have_count(0)
     expect(loc(".aa-caption")).to_contain_text("全部时间")
@@ -180,18 +249,66 @@ private-campaign,201,20,501,green lamp,lamp,broad,400,20,14,0,0,0"""
     loc("dialog [name=confirm_cloud]").check()
     submit()
     expect(loc(".aa-answer")).to_contain_text("先核对归因")
+    expect(loc("#analysis-ask")).to_have_count(0)
     expect(loc(".aa-answer img")).to_have_count(0)
     expect(loc(".aa-answer button")).to_contain_text("desk lamp")
     loc(".aa-answer button").click()
     expect(loc("dialog")).to_contain_text("desk lamp")
     escape()
+    # The rendered SKU/title is a local shortcut. Only the alias belongs in a quote.
+    click("analysis-quote")
+    assert "[A01]" in question.input_value() and "desk lamp" not in question.input_value()
+    question.fill("请解释 [A01]")
+    question.press("Shift+Enter")
+    question.press_sequentially("ACOS?")
+    expect(question).to_have_value("请解释 [A01]\nACOS?")
+    consent = chat.locator("[name=confirm_cloud]")
+    expect(consent).not_to_be_checked()
+    question.press("Enter")
+    expect(transcript).to_have_count(1)
+    assert not chat.evaluate("el=>el.checkValidity()")
+    consent.check()
+    question.press("Enter")
+    expect(transcript).to_have_count(2)
+    expect(transcript.last).to_contain_text("继续解释")
+    expect(consent).not_to_be_checked()
+    expect(question).to_have_value("")
+    question.fill("测试失败")
+    consent.check()
+    chat.locator("button[type=submit]").click()
+    expect(chat.locator(".errorbox")).to_contain_text("429")
+    expect(question).to_have_value("测试失败")
+    expect(transcript).to_have_count(2)
+    expect(consent).not_to_be_checked()
+    # Table filters never change which sample the model sees.
+    loc("#filter").select_option("low")
+    expect(question).to_have_value("测试失败")
+    expect(loc("#analysis-insert option").last).to_contain_text("desk lamp")
+    for i in range(2, 7):
+        question.fill(f"第 {i} 次追问 <img src=x>")
+        consent.check()
+        chat.locator("button[type=submit]").click()
+        expect(transcript).to_have_count(i + 1)
+        expect(consent).not_to_be_checked()
+    expect(chat.locator(".errorbox")).to_have_count(0)
+    expect(loc(".ac-thread")).to_contain_text("较早问答")
+    expect(loc(".ac-thread img")).to_have_count(0)
+    expect(transcript.last.locator("button")).to_contain_text("desk lamp")
+    sweep()
     with page.expect_download() as text:
         click("analysis-text")
     explanation = text.value.path().read_text(encoding="utf-8-sig")
     assert "这组先查什么" in explanation and "[A01] desk lamp" in explanation
+    assert "请解释 [A01]" in explanation and "第 6 次追问" in explanation
+    assert "测试失败" not in explanation and "signature" not in explanation
+    assert explanation.count("继续解释") == 6
     click("analysis-ask")
+    expect(loc("dialog")).to_contain_text("替换当前对话")
     expect(loc("dialog [name=confirm_cloud]")).not_to_be_checked()
+    loc("dialog [name=question]").fill("取消这次解读")
     escape()
+    expect(loc("#analysis-ask")).to_have_count(0)
+    expect(transcript).to_have_count(7)
     loc("#analysis-dimension").select_option("campaign")
     expect(loc(".aa-reply")).to_have_count(0)
     expect(loc("#grid tbody tr")).to_have_count(2)
@@ -220,6 +337,11 @@ private-campaign,201,20,501,green lamp,lamp,broad,400,20,14,0,0,0"""
     loc("dialog [name=confirm_cloud]").check()
     submit()
     expect(loc(".aa-reply")).to_contain_text("先核对归因")
+    expect(chat).to_contain_text("含所选词原文")
+    question.fill("怎么复盘？")
+    consent.check()
+    question.press("Enter")
+    expect(transcript).to_have_count(2)
     loc("#stores").select_option("2")
     expect(loc(".aa-caption")).to_contain_text("2026-01-01 至 2026-02-15")
     expect(loc(".aa-goals")).to_contain_text("30%")
@@ -228,6 +350,18 @@ private-campaign,201,20,501,green lamp,lamp,broad,400,20,14,0,0,0"""
     expect(loc("dialog [name=confirm_cloud]")).to_have_count(0)
     submit()
     expect(loc(".aa-answer")).to_contain_text("Local answer")
+    expect(consent).to_have_count(0)
+    question.fill("请建议一个计划")
+    question.press("Enter")
+    expect(transcript.last).to_contain_text("本机追问")
+    post("2/ad-goals", dict(target_bp=2500, min_clicks=30))
+    question.fill("分析目标已更新")
+    question.press("Enter")
+    expect(chat.locator(".errorbox")).to_contain_text("广告数据已变化")
+    expect(transcript).to_have_count(2)
+    assert not page.evaluate(
+        """Object.values({...localStorage,...sessionStorage}).join(' ').includes('请建议一个计划')"""
+    )
     loc("#stores").select_option("3")
     expect(loc(".first")).to_contain_text("没有广告明细")
     expect(loc(".aa-reply")).to_have_count(0)
@@ -239,9 +373,14 @@ private-campaign,201,20,501,green lamp,lamp,broad,400,20,14,0,0,0"""
     nav("adAnalysis")
     expect(loc(".aa-goals")).to_contain_text("20.75%")
     expect(loc(".aa-totals")).to_contain_text("$76.00")
+    click("analysis-ask")
+    loc("dialog [name=confirm_cloud]").check()
+    submit()
+    expect(chat).to_be_visible()
     click("calendar")
     loc("[data-action=period][data-v=today]").click()
     expect(loc(".first")).to_contain_text("没有广告明细")
+    expect(chat).to_have_count(0)
     assert not errors, errors
     print(
         "Daily and period isolation, privacy opt-in, drill-down, downloads, store goals and date switching OK"

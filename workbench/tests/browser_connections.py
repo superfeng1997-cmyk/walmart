@@ -37,6 +37,10 @@ def reply(self, req):
     if url.endswith("/api/tags"):
         return httpx.Response(200,json={"models":[{"name":"qwen2.5:3b"},{"name":"test:1b"}]})
     if url.endswith("/api/generate"):
+        prompt=json.loads(req.content)["prompt"]
+        if "\n本轮追问 " in prompt:
+            assert "Local answer" in prompt and "首次解读及近期问答" in prompt
+            return httpx.Response(200,json={"response":"本机追问 [A01]"})
         return httpx.Response(200,json={"response":"Local answer"})
     if url.endswith("/models"):
         return httpx.Response(200,json={"data":[{"id":"example-mini"}]})
@@ -49,6 +53,15 @@ def reply(self, req):
         if "\n广告数据 " in body["input"]:
             assert "private-campaign" not in body["input"] and "PRIVATE-SKU" not in body["input"]
             text="[A01] 先核对归因窗口，确认库存后再复盘。<img onerror='alert(1)'>"
+            if "\n本轮追问 " in body["input"]:
+                prompt=body["input"]
+                current=json.loads(prompt.split("\n本轮追问 ")[1].split("\n广告数据 ")[0])
+                history=json.loads(prompt.split("\n首次解读及近期问答 ")[1].split("\n本轮追问 ")[0])
+                assert 1<=len(history)<=4 and history[0]["分析师"]==text
+                assert "signature" not in prompt and "desk lamp" not in prompt
+                if current=="测试失败":
+                    return httpx.Response(429,json={})
+                text="继续解释 [A01]，"+current
         return httpx.Response(200,json={"output":[{"type":"message","content":[
             {"type":"output_text","text":text}
         ]}]})

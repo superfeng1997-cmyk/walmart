@@ -3389,3 +3389,246 @@ dialog.period-dialog {
     white-space: normal;
   }
 }
+
+/* Advertising conversations stay next to their source and sample. */
+.aa-reply {
+  --chat-text: #586987;
+  min-width: 0;
+  background: linear-gradient(175deg, #f6f9ff 0, white 110px);
+}
+.aa-reply .pill {
+  max-width: 100%;
+  white-space: normal;
+}
+.ac-head,
+.ac-scope,
+.ac-controls,
+.ac-name,
+.ac-shortcuts,
+.ac-working {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.ac-head {
+  justify-content: space-between;
+}
+.ac-head > div {
+  min-width: 0;
+}
+.ac-head h2 {
+  font-size: 18px;
+  color: #183567;
+}
+.ac-head [data-action="analysis-clear"] {
+  color: var(--chat-text);
+  padding: 5px;
+}
+.ac-scope {
+  margin: 6px 0 14px;
+  gap: 6px 14px;
+}
+.ac-scope small,
+#analysis-chat small {
+  color: var(--chat-text);
+}
+.ac-scope details[open] {
+  flex-basis: 100%;
+}
+.ac-thread {
+  border-block: 1px solid var(--border);
+  max-height: clamp(275px, 43vh, 465px);
+  overflow-y: auto;
+  padding: 18px 10px 18px 0;
+  scrollbar-width: thin;
+  scrollbar-color: #c3cff0 transparent;
+}
+.ac-thread > * + * {
+  margin-top: 17px;
+}
+.ac-user {
+  background: #e9f0ff;
+  color: #153c9e;
+  border-radius: 14px 14px 3px 14px;
+  padding: 10px 16px;
+  margin-left: auto;
+  white-space: pre-wrap;
+  width: fit-content;
+  max-width: 85%;
+}
+.ac-response {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+}
+.ac-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  background: linear-gradient(130deg, #325ee9, #7e68e5);
+}
+.ac-mark svg,
+.aa-reply .primary svg {
+  color: white;
+}
+.ac-name {
+  font-weight: 600;
+  font-size: 13px;
+  margin: 3px 0 5px;
+  gap: 14px;
+}
+.ac-name button {
+  color: var(--chat-text);
+  font-size: 12px;
+}
+.ac-name button:hover {
+  color: var(--blue);
+}
+.aa-answer button.link {
+  display: inline;
+  padding: 1px 6px;
+  color: #2353c2;
+  background: #eef3ff;
+  border-radius: 5px;
+  line-height: inherit;
+  white-space: normal;
+  max-width: 100%;
+}
+.aa-answer button.link:hover {
+  background: #dfe9ff;
+}
+.ac-working {
+  color: var(--chat-text);
+}
+#analysis-chat {
+  display: grid;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  padding-top: 15px;
+}
+.ac-shortcuts {
+  gap: 8px;
+}
+.ac-shortcuts button {
+  border-radius: 18px;
+  min-height: 31px;
+  font-size: 12px;
+  color: #375388;
+  background: #f8faff;
+  border-color: #dae4fa;
+  padding: 4px 12px;
+  white-space: normal;
+}
+.ac-shortcuts button:hover {
+  border-color: #849df6;
+  color: #2245aa;
+}
+.ac-write {
+  border: 1px solid #bfcced;
+  border-radius: 13px;
+  background: white;
+  padding: 12px;
+}
+.ac-write:focus-within {
+  box-shadow: 0 0 0 3px #3564ea12;
+  border-color: #698df5;
+}
+#analysis-question {
+  display: block;
+  resize: vertical;
+  min-height: 56px;
+  max-height: 245px;
+  width: 100%;
+  border: 0;
+  outline: none;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+#analysis-question::placeholder {
+  color: #7486a5;
+}
+.ac-controls {
+  margin-top: 5px;
+}
+#analysis-insert {
+  color: #3558aa;
+  background: #f4f7ff;
+  border-color: #e0e7f7;
+  border-radius: 8px;
+  font-size: 13px;
+  height: 34px;
+  padding: 0 8px;
+  width: 102px;
+}
+#analysis-chat .primary {
+  width: auto;
+  min-height: 36px;
+}
+#analysis-chat .check {
+  align-items: flex-start;
+}
+#analysis-chat .check input {
+  flex: none;
+  margin-top: 2px;
+}
+#analysis-chat .errorbox {
+  margin-top: 0;
+}
+@media (max-width: 780px) {
+  .ac-keys {
+    display: none;
+  }
+  .aa-reply.box {
+    padding: 16px;
+  }
+  .ac-thread {
+    padding-right: 3px;
+  }
+  .ac-response {
+    gap: 8px;
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+  .ac-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+  .ac-user {
+    max-width: 94%;
+  }
+  #analysis-question {
+    font-size: 16px;
+  }
+  .ac-write {
+    padding: 10px;
+  }
+}
+@media (max-width: 420px) {
+  .ac-controls {
+    gap: 6px;
+  }
+  .aa-reply.box {
+    padding: 13px;
+  }
+  .ac-shortcuts button {
+    font-size: 11.5px;
+    padding: 5px 9px;
+  }
+  #analysis-chat .primary {
+    padding: 0 10px;
+  }
+  #analysis-insert {
+    width: 90px;
+    padding: 0 4px;
+  }
+}
+@media (max-width: 360px) {
+  #analysis-chat .primary {
+    width: 100%;
+  }
+}

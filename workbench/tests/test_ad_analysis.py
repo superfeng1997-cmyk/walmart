@@ -34,9 +34,10 @@ class AdAnalysis(unittest.TestCase):
         self.c = self.enterContext(
             TestClient(app, base_url="http://localhost", headers={"X-Harbor": "1"})
         )
+        self.password = secrets.token_hex(26)
         self.post(
             "setup",
-            dict(name="审核", password=secrets.token_hex(26), demo=False, store="private-shop"),
+            dict(name="审核", password=self.password, demo=False, store="private-shop"),
         )
         self.post("stores", dict(name="Second"))
         self.key = secrets.token_urlsafe()
@@ -254,3 +255,115 @@ class AdAnalysis(unittest.TestCase):
         self.assertEqual(context["该来源全部记录合计"]["花费"], 16)
         self.assertEqual(context["分开统计的口径数"], 3)
         self.assertEqual(self.data(self.request())["该来源全部记录合计"]["花费"], 2)
+
+    def test_followups_use_first_interpretation_and_bounded_history(self):
+        self.ledger()
+        base = self.request(focus="cost")
+        first = self.post("1/ad-analysis", dict(base, question="先检查哪些组？"))
+        context = first["conversation"]
+        self.assertEqual(
+            context["turns"], [dict(question="先检查哪些组？", answer=first["answer"])]
+        )
+        for i in range(1, 7):
+            self.generate.return_value = f"第{i}轮回复 [A01]"
+            current = self.post(
+                "1/ad-analysis",
+                dict(base, question=f"请解释第{i}个问题\n并给出依据。", conversation=context),
+            )
+            prompt = self.generate.call_args.args[1]
+            self.assertIn("本轮追问", prompt)
+            self.assertIn(f"请解释第{i}个问题", prompt)
+            self.assertIn("先检查哪些组", prompt)
+            self.assertIn(first["answer"], prompt)
+            self.assertNotIn("secret-product", prompt)
+            self.assertNotIn("private-campaign", prompt)
+            self.assertNotIn("signature", prompt)
+            self.assertNotIn(self.key, prompt)
+            for turn in context["turns"]:
+                self.assertIn(turn["answer"], prompt)
+            self.assertEqual(
+                json.loads(prompt.split("\n广告数据 ")[1])["选中的分析样本"][0]["点击"], 40
+            )
+            context = current["conversation"]
+            self.assertLessEqual(len(context["turns"]), 4)
+        self.assertEqual(
+            [t["answer"] for t in context["turns"]],
+            [first["answer"], "第4轮回复 [A01]", "第5轮回复 [A01]", "第6轮回复 [A01]"],
+        )
+        self.assertNotIn("第1轮回复", prompt)
+        self.assertNotIn("先检查哪些组", json.dumps(self.report(), ensure_ascii=False))
+        with db.connect() as conn:
+            self.assertNotIn("第6轮回复", "\n".join(conn.iterdump()))
+
+    def test_followup_requires_unchanged_evidence_login_and_cloud_consent(self):
+        self.ledger()
+        base = self.request(dimension="term", keys=[["desk-lamp"], ["red-lamp"]])
+        context = self.post("1/ad-analysis", base)["conversation"]
+        follow = dict(base, question="请解释 [A02]", conversation=context)
+        tampered = dict(context, turns=[dict(context["turns"][0], answer="更换回答")])
+        for delta in [
+            {"question": "  "},
+            {"question": self.key},
+            {"confirm_cloud": False},
+            {"conversation": tampered},
+            {"share_terms": True},
+            {"days": 2},
+            {"dimension": "campaign"},
+            {"focus": "growth"},
+            {"keys": list(reversed(base["keys"]))},
+        ]:
+            self.post("1/ad-analysis", dict(follow, **delta), 400)
+        self.post(
+            "1/ad-analysis",
+            dict(follow, conversation=dict(context, turns=context["turns"] * 5)),
+            422,
+        )
+        connections.set_model(2, self.model)
+        self.post("2/ad-analysis", follow, 400)
+        self.post("1/ad-analysis", dict(follow, question="A" * 301), 422)
+        self.post("1/ad-analysis", follow)
+        self.post("password", dict(old=self.password, new=secrets.token_hex(26)))
+        self.post("1/ad-analysis", follow, 400)
+        self.assertEqual(self.generate.call_count, 2)
+
+    def test_followups_keep_search_words_opt_in_and_recheck_replaced_file(self):
+        identifier = self.upload(KEYWORDS, all_time=True, attribution_days="14")["report_id"]
+        base = self.request(
+            scope="period",
+            level="itemKeyword",
+            report_id=identifier,
+            dimension="search",
+            window="14 天",
+            keys=[["lamp for office"]],
+            focus="terms",
+        )
+        for share in (False, True):
+            content = dict(base, share_terms=share)
+            first = self.post("1/ad-analysis", content)
+            follow = dict(content, conversation=first["conversation"], question="这条搜索词呢？")
+            self.post("1/ad-analysis", follow)
+            self.assertEqual("lamp for office" in self.generate.call_args.args[1], share)
+            self.post("1/ad-analysis", dict(follow, share_terms=not share), 400)
+        self.upload(KEYWORDS.replace(",24,12,", ",25,12,"), all_time=True, attribution_days="14")
+        self.post("1/ad-analysis", follow, 400)
+        self.assertEqual(self.generate.call_count, 4)
+
+    def test_followup_rejects_changed_cloud_account_even_when_model_name_matches(self):
+        self.ledger()
+        initial = self.request()
+        context = self.post("1/ad-analysis", initial)["conversation"]
+        self.assertNotIn(self.key, json.dumps(context))
+        other = connections.Model(self.model.provider, self.model.name, secrets.token_hex(32))
+        connections.set_model(1, other)
+        self.post("1/ad-analysis", dict(initial, question="换账号了", conversation=context), 400)
+        self.generate.assert_called_once()
+
+    def test_followups_cannot_switch_model_and_need_no_cloud_consent_for_ollama(self):
+        self.ledger()
+        connections.set_model(1, connections.Model("ollama", "test-local"))
+        initial = self.request(provider="ollama", name="test-local", confirm_cloud=False)
+        context = self.post("1/ad-analysis", initial)["conversation"]
+        self.post("1/ad-analysis", dict(initial, question="给我一个复盘计划", conversation=context))
+        connections.set_model(1, self.model)
+        self.post("1/ad-analysis", self.request(question="改变模型", conversation=context), 400)
+        self.assertEqual(self.generate.call_count, 2)

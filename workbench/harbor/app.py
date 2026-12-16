@@ -710,7 +710,7 @@ def set_ad_goals(sid: int, b: ad_analysis.Goals, db=DB, u=ADMIN):
 
 
 @app.post("/api/{sid}/ad-analysis")
-def analyze_ads(sid: int, b: ad_analysis.Request, db=DB, u=ADMIN):
+def analyze_ads(sid: int, b: ad_analysis.Request, req: Request, db=DB, u=ADMIN):
     db.execute("BEGIN")
     get_store(db, sid)
     with exclusive(model_locks[sid]):
@@ -719,6 +719,8 @@ def analyze_ads(sid: int, b: ad_analysis.Request, db=DB, u=ADMIN):
             raise Invalid("请先在「API 与 AI 设置」连接模型，或刷新已变更的设置。")
         if model.provider != "ollama" and not b.confirm_cloud:
             raise Invalid("请确认本次广告分析的数据范围和云端费用。")
+        session_hash = digest(req.cookies[COOKIE])
+        ad_analysis.validate_conversation(sid, session_hash, model, b)
         if b.revision != (revision(db, sid) or 0) or ad_analysis.goals(db, sid) != {
             "target_bp": b.target_bp,
             "min_clicks": b.min_clicks,
@@ -731,7 +733,10 @@ def analyze_ads(sid: int, b: ad_analysis.Request, db=DB, u=ADMIN):
         db.rollback()
         answer = models.generate(model, prompt)
         connections.protect_text(sid, answer)
-        return {"answer": answer}
+        return {
+            "answer": answer,
+            "conversation": ad_analysis.continue_conversation(sid, session_hash, model, b, answer),
+        }
 
 
 @app.get("/")
